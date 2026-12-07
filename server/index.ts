@@ -1,4 +1,4 @@
-import { listPublications, publicationLimit, publicationSources, publicImage, publicItem, publish, serializeSnapshot } from './publications';
+import { editorPhotos, listPublications, publicationLimit, publicationSources, publicImage, publicItem, publish, serializeSnapshot } from './publications';
 import { calendar } from './calendar';
 import { imageCapacity, measureStorage, storageWarning } from './storage';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
@@ -12,7 +12,7 @@ import { backupAuthorized, isOwner, sameOrigin, type Env } from './auth';
 import { backupBundle, backupLog, backupObject, dailyBackup, exportIndex, restoreBundle } from './backup';
 import { assetResponse, originalLimit, thumbnailLimit, upload } from './files';
 import { bootstrap, getRecord, listRecords, moveGoal, saveRecord, setDeleted } from './records';
-import { id, InputError, revision, tag, validateRecord, year } from './validation';
+import { id, InputError, revision, tag, uniqueIds, validateRecord, year } from './validation';
 
 const app = new Hono<{ Bindings: Env }>();
 type C = Context<{ Bindings: Env }>;
@@ -195,6 +195,11 @@ app.get('/api/owner/storage', async c => {
     warningBytes: storageWarning, limitBytes: imageCapacity });
 });
 
+app.get('/api/owner/publication-photos', async c => {
+  const album = uniqueIds(70).parse(c.req.query('album')?.split(',').filter(Boolean) ?? []);
+  const assets = uniqueIds(20).parse(c.req.query('assets')?.split(',').filter(Boolean) ?? []);
+  return c.json(await editorPhotos(c.env.DB, album, assets));
+});
 app.get('/api/owner/records/:id/publication/sources', async c => {
   const record = await getRecord(c.env.DB, pathId(c));
   return c.json(await publicationSources(c.env.DB, record));

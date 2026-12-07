@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { catalog, goalProgress, kindList, seoulDate, seoulYear, spaces, statuses, type Kind, type Space } from '../shared/catalog';
 import type { Bootstrap, RecordInput, RecordSummary } from '../shared/types';
 import { dateLabel, json, listPath, message, owner, request, useLoad, type RecordPage } from './client';
-import { Empty, Notice, Pagination, RecordList, RecordPicker } from './components';
+import { Empty, Notice, Pagination, RecordList, RecordPicker, RecordVisibility } from './components';
 import { metadata, uploadFile } from './images';
 import { newUrl } from './navigation';
 
@@ -88,7 +88,7 @@ export function Room({ name, boot }: { name: Space | 'search' | 'trash'; boot: B
       {kinds.filter(item => !['study_note','source','review','goal_log','entry','scripture','space_entry'].includes(item)).map(item =>
         <a className={'button ' + (item === kinds[0] && room !== 'culture' ? 'primary' : 'secondary')} key={item}
           href={newUrl(item, { year: room === 'yearly' ? Number(year) : undefined })}><Plus size={16} />{catalog[item].label} 추가</a>)}
-      {room === 'photography' && <label className="button secondary file-input"><Upload size={16} />{bulkBusy ? '사진 추가 중…' : '여러 사진 등록'}
+      {room === 'photography' && <label className="button secondary file-input"><Upload size={16} />{bulkBusy ? '사진 추가 중…' : '사진마다 따로 등록'}
         <input type="file" multiple disabled={bulkBusy} accept="image/jpeg,image/png,image/webp" onChange={event => {
           if (event.target.files?.length) void bulkUpload(event.target.files);
         }} /></label>}
@@ -170,7 +170,7 @@ function GoalRow({ item, category, move, orderEnabled }: { item: RecordSummary; 
     try { await move(direction); } finally { setMoving(false); }
   }
   return <div className="goal-row-wrap"><a className="goal-row" href={'/app/record/' + item.id}>
-    <span><small>{category ?? '목표'}</small><strong>{item.title || '제목 없음'}</strong></span>
+    <span><small>{category ?? '목표'}</small><strong>{item.title || '제목 없음'}</strong><RecordVisibility visibility={item.publication_visibility} paused={Boolean(item.publication_paused)} /></span>
     <span>{String(item.details.status ?? '예정')}</span><progress aria-label="목표 진행률" max={100} value={percent} /><span>{percent}%</span>
   </a>{orderEnabled && <div className="field-line goal-order">
     <button className="icon-button" aria-label={item.title + ' 위로'} disabled={moving} onClick={() => void reorder(-1)}><ArrowUp size={15} /></button>

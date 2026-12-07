@@ -1,5 +1,5 @@
-import { lazy, Suspense, useState } from 'react';
-import { Download, Upload } from 'lucide-react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Download, Trash2, Upload } from 'lucide-react';
 import { spaces, type Space } from '../shared/catalog';
 import type { Bootstrap, Settings } from '../shared/types';
 import { dateLabel, download, fetchChecked, json, message, owner, request, useLoad } from './client';
@@ -10,6 +10,11 @@ const backupTime = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', da
 const AddPasskeyButton = lazy(() => import('./login').then(module => ({ default: module.AddPasskeyButton })));
 
 export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () => void }) {
+  useEffect(() => {
+    if (location.hash === '#public-site' || location.hash === '#storage-backup') {
+      document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' });
+    }
+  }, []);
   const [settings, setSettings] = useState<Settings>(boot.settings);
   const [categorySpace, setCategorySpace] = useState<Space>('culture');
   const [categoryId, setCategoryId] = useState('');
@@ -54,13 +59,15 @@ export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () =
     <header className="page-heading"><h1>설정</h1></header>
     {boot.authMode === 'passkey' && <Suspense><AddPasskeyButton /></Suspense>}
     {error && <Notice error>{error}</Notice>}{status && <Notice>{status}</Notice>}
+    <div className="field-line settings-shortcuts"><a className="button secondary" href="/app/trash"><Trash2 size={16} />휴지통</a>
+      <a className="button secondary" href="#storage-backup">백업 및 복원</a></div>
     <section className="editor-panel"><h2>홈 섹션</h2>
       <HomeLayoutFields sections={settings.sections} onChange={sections => setSettings({ ...settings, sections })} />
-      <h3>공개 사이트</h3><label className="checkbox"><input type="checkbox" checked={settings.publicEnabled} onChange={event => setSettings({ ...settings, publicEnabled: event.target.checked })} />공개 기능 사용</label>
+      <h3 id="public-site">공개 사이트</h3><label className="checkbox"><input type="checkbox" checked={settings.publicEnabled} onChange={event => setSettings({ ...settings, publicEnabled: event.target.checked })} />공개 기능 사용</label>
       <p className="muted">기능을 끄면 공개 목록과 공유 주소가 차단됩니다. 다시 켜면 기존 공개본에 접근할 수 있습니다.</p>
       <div className="field-line"><button className="primary" disabled={busy} onClick={() => void run(async () => {
         await request(owner + '/settings', json('PUT', settings)); setStatus('사이트 설정을 저장했습니다.'); refresh();
-      })}>사이트 설정 저장</button><a className="button secondary" href="/public">공개 사이트 열기</a></div>
+      })}>사이트 설정 저장</button></div>
     </section>
     <section className="editor-panel"><h2>보관된 기능</h2><a className="button secondary" href="/app/personal">기존 개인 관리 기록 열기</a></section>
     <section className="editor-panel"><h2>분류 관리</h2>
@@ -88,7 +95,7 @@ export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () =
         });
       }}>태그 삭제</button></div>
     </section>
-    <section className="editor-panel"><h2>저장소 및 백업</h2>
+    <section id="storage-backup" className="editor-panel"><h2>저장소 및 백업</h2>
       {storage.error && <Notice error>{storage.error}</Notice>}
       <div className="field-line"><div>
         <h3>R2 저장 용량</h3>

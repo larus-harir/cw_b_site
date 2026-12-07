@@ -116,7 +116,9 @@ export async function listRecords(db: D1Database, query: URLSearchParams) {
   const snippet = terms.length
     ? " , (SELECT substr(r.body,max(1,instr(lower(r.body),lower(?))-36),150)) AS snippet"
     : '';
-  const { results } = await db.prepare(`${baseQuery.replace('r.*', 'r.id,r.kind,r.title,substr(r.body,1,300) AS body,r.year,r.category_id,r.happened_on,r.pinned,r.favorite,r.version,r.created_at,r.updated_at,r.deleted_at')}${snippet}
+  const { results } = await db.prepare(`${baseQuery.replace('r.*', 'r.id,r.kind,r.title,substr(r.body,1,300) AS body,r.year,r.category_id,r.happened_on,r.pinned,r.favorite,r.version,r.created_at,r.updated_at,r.deleted_at')}${snippet},
+    (SELECT visibility FROM publications WHERE record_id=r.id) AS publication_visibility,
+    (SELECT 1-public_enabled FROM settings WHERE singleton=1) AS publication_paused
     FROM records r WHERE ${where.join(' AND ')} ORDER BY ${sort} LIMIT ? OFFSET ?`)
     .bind(...(terms.length ? [terms[0]] : []), ...args, limit + 1, offset).all<Row>();
   return { items: results.slice(0, limit).map(summary), next: results.length > limit ? offset + limit : null };

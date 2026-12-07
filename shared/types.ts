@@ -14,7 +14,7 @@ export type SiteRecord = RecordInput & {
   version: number; created_at: string; updated_at: string; deleted_at: string | null;
   related_title?: string | null; assets: PhotoFile[]; publication: { slug: string; visibility: Visibility; published_at: string; images?: string[]; legacyImage?: boolean } | null;
 };
-export type RecordSummary = Pick<SiteRecord, 'id' | 'kind' | 'title' | 'body' | 'version' | 'year' | 'updated_at' | 'happened_on' | 'pinned' | 'favorite' | 'deleted_at' | 'details' | 'tags' | 'assets' | 'category_id' | 'related_title'> & { snippet?: string };
+export type RecordSummary = Pick<SiteRecord, 'id' | 'kind' | 'title' | 'body' | 'version' | 'year' | 'updated_at' | 'happened_on' | 'pinned' | 'favorite' | 'deleted_at' | 'details' | 'tags' | 'assets' | 'category_id' | 'related_title'> & { snippet?: string; publication_visibility?: Visibility | null; publication_paused?: number };
 export type Category = { id: string; space: Space; name: string };
 export type Settings = { sections: Section[]; publicEnabled: boolean };
 export type Bootstrap = { authMode: 'passkey' | 'access'; settings: Settings; years: number[]; categories: Category[]; tags: string[] };

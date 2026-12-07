@@ -44,7 +44,7 @@ test('desktop and 320px navigation, memo and long Korean Markdown autosave', asy
   await expect(page.getByRole('status').filter({ hasText: '저장 완료' })).toBeVisible();
   await page.getByRole('textbox', { name: '본문' }).fill('두 번째 내용');
   await expect(page.getByRole('status').filter({ hasText: '저장 완료' })).toBeVisible();
-  await page.getByText('세부 설정 및 기록 관리').click();
+  await page.getByText('더보기').click();
   await page.getByRole('button', { name: '수정 이력' }).click();
   await page.getByRole('button', { name: /버전 1/ }).click();
   page.once('dialog', ignoreDialog);
@@ -140,7 +140,7 @@ test('public routes read only snapshots, unlisted is absent, revocation and file
 
 test('multi-photo, ordered album, checked ZIP, split backup and fresh D1/R2 restore', async ({ page, request: api }) => {
   await page.goto('/app/photography');
-  await page.getByLabel('여러 사진 등록').setInputFiles([
+  await page.getByLabel('사진마다 따로 등록').setInputFiles([
     { name: '숲.png', mimeType: 'image/png', buffer: png },
     { name: '산.png', mimeType: 'image/png', buffer: png },
   ]);

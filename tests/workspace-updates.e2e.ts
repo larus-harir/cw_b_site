@@ -6,7 +6,7 @@ const owner = '/api/owner';
 const origin = 'http://127.0.0.1:3310';
 const headers = { Origin: origin };
 const denied = 'http://127.0.0.1:3311';
-const details = (page: Page) => page.getByText('세부 설정 및 기록 관리');
+const details = (page: Page) => page.getByText('세부 설정', { exact: true });
 const scope = (page: Page) => page.getByLabel('공개 범위');
 
 async function enablePublishing(request: APIRequestContext) {
@@ -85,10 +85,9 @@ test('write and publish a selected, ordered gallery, keep a snapshot, and revoke
   })));
   await expect(page.getByRole('button', { name: '본문에 삽입' })).toHaveCount(3);
   await scope(page).selectOption('public');
-  await page.getByText('공개 미리보기 및 이미지 선택').click();
   await page.getByRole('checkbox', { name: '사진-1.png' }).check();
   await page.getByRole('checkbox', { name: '사진-2.png' }).check();
-  await page.getByRole('button', { name: '공개 이미지 위로' }).last().click();
+  await page.getByRole('button', { name: '사진-2.png 순서 위로' }).click();
   await page.getByRole('button', { name: '저장 및 게시', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: '공개본 저장 완료' })).toBeVisible();
   const url = await page.getByRole('link', { name: '게시물 열기' }).getAttribute('href');
@@ -108,10 +107,11 @@ test('write and publish a selected, ordered gallery, keep a snapshot, and revoke
   await guest.goto('/');
   const card = guest.getByRole('article').filter({ hasText: '사진과 함께 쓰는 공개 글' });
   await expect(card).toBeVisible();
-  await card.getByRole('button', { name: '다음 이미지' }).click();
-  await expect(card.getByRole('status')).toHaveText('2 / 2');
+  await expect(card.locator('img')).toHaveCount(1);
   await card.getByRole('link', { name: '사진과 함께 쓰는 공개 글', exact: true }).click();
   await expect(guest.getByRole('heading', { name: '사진과 함께 쓰는 공개 글' })).toBeVisible();
+  await guest.getByRole('button', { name: '다음 이미지' }).click();
+  await expect(guest.getByRole('status')).toHaveText('2 / 2');
   expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await guest.close();
   await scope(page).selectOption('unlisted');

@@ -1,3 +1,4 @@
+import { publicMediaGroups } from '../shared/public-feed';
 import { catalog } from '../shared/catalog';
 import type { PhotoFile, PublicKind, SiteRecord, Visibility } from '../shared/types';
 import type { Env } from './auth';
@@ -29,11 +30,15 @@ export function serializeSnapshot({ image_key, image_count, ...snapshot }: Snaps
 export async function listPublications(db: D1Database, query: URLSearchParams) {
   const offset = Math.max(0, Math.min(1_000_000, Math.floor(Number(query.get('offset')) || 0)));
   const kind = query.get('kind') ?? '';
+  const group = Object.hasOwn(publicMediaGroups, kind) ? publicMediaGroups[kind as keyof typeof publicMediaGroups] : [];
+  const queryKind = group.length ? 'review' : kind;
   const workType = (query.get('type') ?? '').slice(0, 60);
   const { results } = await db.prepare(`${snapshotQuery} WHERE p.visibility='public' AND ${enabled}
     AND (?='' OR coalesce(d.kind,p.kind)=? OR (?='photo' AND d.kind='album') OR (?='study' AND d.kind IN ('study_project','study_note')))
-    AND (?='' OR d.work_type=?) ORDER BY p.published_at DESC,p.slug LIMIT 25 OFFSET ?`)
-    .bind(kind, kind, kind, kind, workType, workType, offset).all<Snapshot>();
+    AND (?='' OR d.work_type=?)
+    AND (?=0 OR EXISTS (SELECT 1 FROM json_each(?) AS term WHERE instr(lower(d.work_type),term.value)>0))
+    ORDER BY p.published_at DESC,p.slug LIMIT 25 OFFSET ?`)
+    .bind(queryKind, queryKind, queryKind, queryKind, workType, workType, group.length, JSON.stringify(group), offset).all<Snapshot>();
   const types = await db.prepare(`SELECT DISTINCT d.work_type FROM publications p JOIN publication_details d USING(slug)
     WHERE p.visibility='public' AND d.work_type IS NOT NULL AND ${enabled} ORDER BY d.work_type`).all<{ work_type: string }>();
   return { items: results.slice(0, 24).map(item => serializeSnapshot(item, false)), types: types.results.map(row => row.work_type),
@@ -48,6 +53,20 @@ export async function publicImage(env: Env, slug: string, position: number) {
       .bind(slug, position).first<string>('image_key')
     : position === 0 ? record.image_key : null;
   return key && /^published\/[\da-f-]{36}$/i.test(key) ? env.FILES.get(key) : null;
+}
+
+export async function editorPhotos(db: D1Database, album: string[], assets: string[]) {
+  const { results } = await db.prepare(`WITH choices AS (
+    SELECT attachment.asset_id AS id, members.key AS photo_order, attachment.position AS image_order
+    FROM json_each(?) AS members JOIN records r ON r.id=members.value
+    JOIN record_assets attachment ON attachment.record_id=r.id
+    WHERE r.kind='photo' AND r.deleted_at IS NULL
+    UNION ALL SELECT value,-1,key FROM json_each(?)
+  ) SELECT a.id,a.name,a.mime,a.size,a.thumbnail
+    FROM choices JOIN assets a USING(id) WHERE a.gc_at IS NULL AND a.mime LIKE 'image/%'
+    ORDER BY choices.photo_order,choices.image_order LIMIT 1500`)
+    .bind(JSON.stringify(album), JSON.stringify(assets)).all<PhotoFile>();
+  return [...new Map(results.map(item => [item.id, item])).values()];
 }
 
 export async function publicationSources(db: D1Database, record: SiteRecord) {

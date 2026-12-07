@@ -1,4 +1,4 @@
-import { ArrowUpRight, BookOpen, ChevronRight, LogOut, Menu, Search, Trash2 } from 'lucide-react';
+import { ArrowUpRight, BookOpen, LogOut, Menu, Search } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { spaces, type Space } from '../shared/catalog';
@@ -48,7 +48,6 @@ function Workspace() {
     return () => window.removeEventListener('keydown', desktopSearch);
   }, [menu]);
   const page = path[0] === 'app' ? path[1] ?? 'home' : 'home';
-  const label = page in spaces ? spaces[page as Space][1] : ({ home: '홈', new: '새 기록', record: '기록', settings: '설정', calendar: '캘린더', search: '검색', trash: '휴지통' }[page] ?? '홈');
   const boot = load.data ?? ready;
 
   async function logout() {
@@ -64,26 +63,25 @@ function Workspace() {
   }
   function nav(name: keyof typeof icons, label: string, href: string) {
     const Icon = icons[name];
-    return <a href={href} key={name} aria-current={page === name ? 'page' : undefined}><Icon size={17} strokeWidth={1.7} /><span>{label}</span>{name === 'public' && <ArrowUpRight size={13} />}</a>;
+    return <a href={href} key={name} ref={name === 'home' ? menuFirstLink : undefined} aria-current={page === name ? 'page' : undefined}><Icon size={17} strokeWidth={1.7} /><span>{label}</span>{name === 'public' && <ArrowUpRight size={13} />}</a>;
   }
 
   return <div className="workspace">
     {menu && <button className="mobile-scrim" onClick={() => { setMenu(false); menuToggle.current?.focus(); }} aria-label="탐색 닫기" />}
     <aside className={menu ? 'sidebar sidebar-open' : 'sidebar'} aria-label="작업실 탐색">
-      <a className="brand" href={home} ref={menuFirstLink}><span className="brand-icon"><BookOpen size={19} strokeWidth={1.7} /></span><span>cw_b_site<span aria-hidden="true">.</span></span></a>
+      <div className="brand"><span className="brand-icon"><BookOpen size={19} strokeWidth={1.7} /></span><span>cw_b_site<span aria-hidden="true">.</span></span></div>
       <nav className="side-nav">
         {nav('home','홈',home)}
         {primary.map(name => nav(name, (name === 'calendar' ? '캘린더' : spaces[name][1]), route(name)))}
         <hr className="side-section" />
         {nav('public','공개 홈페이지','/')}{nav('settings','설정',route('settings'))}
-        <a href={route('trash')} aria-current={page === 'trash' ? 'page' : undefined}><Trash2 size={17} strokeWidth={1.7} /><span>휴지통</span></a>
       </nav>
       <div className="sidebar-footer"><button className="side-logout" aria-label="로그아웃" title="로그아웃" onClick={() => void logout()}><LogOut size={16} /></button></div>
     </aside>
     <div className="work-area">
       <header className="topbar">
-        <div className="breadcrumb"><button className="icon-button mobile-menu" ref={menuToggle} aria-expanded={menu} aria-label="탐색 열기" onClick={() => setMenu(!menu)}><Menu size={21} /></button>
-          <a href={home}>작업실</a><ChevronRight size={13} /><span>{label}</span></div>
+        <div className="mobile-navigation"><button className="icon-button mobile-menu" ref={menuToggle} aria-expanded={menu} aria-label="탐색 열기" onClick={() => setMenu(!menu)}><Menu size={21} /></button>
+          <span>작업실</span></div>
         <div className="top-actions"><form className="top-search" action={route('search')}><Search size={16} />
           <input id="top-search" name="q" type="search" aria-label="통합 검색" placeholder="기록 검색..." value={search} onChange={event => setSearch(event.target.value)} />
           <kbd>Ctrl K</kbd></form>

@@ -27,9 +27,7 @@ export function Home({ boot }: { boot: Bootstrap }) {
           {new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short' }).format(date)}</time>
         <h1 id="hero-title">cw_b_site</h1>
       </div>
-      <div className="hero-actions"><a className="button primary" href={newUrl('memo')}><Plus size={18} />빠른 메모</a>
-        <a className="button secondary" href={newUrl('writing')}>새 글 쓰기</a>
-        <a className="button secondary" href={route('calendar?new=1')}>일정 추가</a></div>
+      <div className="hero-actions"><a className="button primary" href={newUrl('memo')}><Plus size={18} />빠른 메모</a></div>
     </section>
     <DeviceDrafts />
     <DashboardLayout sections={sections} onSave={setSections} />
