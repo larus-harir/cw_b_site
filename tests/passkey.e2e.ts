@@ -33,6 +33,6 @@ test('owner passkey enrollment, persistent login, and server-side logout', async
   const old = await request.get(origin + '/api/owner/bootstrap', { headers: { Cookie: `${firstCookie!.name}=${firstCookie!.value}` } });
   expect(old.status()).toBe(401);
   await page.getByRole('button', { name: '패스키로 로그인' }).click();
-  await expect(page.getByRole('heading', { name: 'cw_b_site.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'cw_b_site', exact: true })).toBeVisible();
   expect((await page.request.get(origin + '/api/owner/bootstrap')).ok()).toBe(true);
 });

@@ -1,6 +1,6 @@
 import { startAuthentication, startRegistration, type PublicKeyCredentialCreationOptionsJSON, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { KeyRound } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { json, message, request, useLoad } from './client';
 import { Notice } from './components';
 
@@ -10,7 +10,7 @@ async function addPasskey(code?: string) {
   await request('/api/passkey/enroll', json('POST', response));
 }
 
-export function LoginPage() {
+export function LoginPage({ themeToggle }: { themeToggle: ReactNode }) {
   const { data, loading, error } = useLoad<{ enrolled: boolean }>('/api/passkey/state');
   const [code, setCode] = useState('');
   const [pending, setPending] = useState(false);
@@ -34,7 +34,7 @@ export function LoginPage() {
     finally { setPending(false); }
   }
   return <div className="public-site"><header className="public-header">
-    <a className="public-brand" href="/login">cw_b_site<span>.</span></a><a href="/public">공개 기록</a>
+    <a className="public-brand" href="/login">cw_b_site<span aria-hidden="true">.</span></a><div className="public-header-actions"><a className="text-link" href="/">공개 기록</a>{themeToggle}</div>
   </header><main className="public-main login-page">
     <div className="editor-panel">
       <KeyRound size={22} aria-hidden /><h1>{data?.enrolled ? '작업실 로그인' : '작업실 패스키'}</h1>
@@ -63,5 +63,5 @@ export function AddPasskeyButton() {
       catch (cause) { setError(message(cause)); }
       finally { setLoading(false); }
     }}><KeyRound size={16} />예비 패스키 등록</button>
-    {notice && <Notice>{notice}</Notice>}{error && <Notice error>{error}</Notice>}</section>;
+    {notice && <Notice tone="success">{notice}</Notice>}{error && <Notice error>{error}</Notice>}</section>;
 }

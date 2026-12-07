@@ -5,8 +5,10 @@ import type { RecordSummary } from '../shared/types';
 import { assetUrl, dateLabel, listPath, type RecordPage, useLoad } from './client';
 import { editUrl } from './navigation';
 
-export function Notice({ children, error = false }: { children: ReactNode; error?: boolean }) {
-  return <p className={error ? 'notice error' : 'notice'} role={error ? 'alert' : 'status'}>{children}</p>;
+export function Notice({ children, error = false, tone = 'neutral' }: {
+  children: ReactNode; error?: boolean; tone?: 'neutral' | 'success' | 'warning';
+}) {
+  return <div className={error ? 'notice error' : 'notice notice-' + tone} role={error ? 'alert' : 'status'}>{children}</div>;
 }
 export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return <div className="empty"><FileText aria-hidden size={22} /><p>{children}</p>{action}</div>;

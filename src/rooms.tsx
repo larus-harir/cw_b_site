@@ -40,8 +40,7 @@ export function Room({ name, boot }: { name: Space | 'search' | 'trash'; boot: B
   const trends = useLoad<{ id: string; title: string; target: number | null; unit: string | null; points: { date: string; value: number }[] }[]>(
     room === 'personal' ? owner + '/trends?' + new URLSearchParams({ year, from, to }) : undefined);
   const items = page.data?.items ?? [];
-  const labels = room ? spaces[room] : name === 'search' ? ['Search', '통합 검색', '제목, 본문, 태그로 기록을 찾아보세요.'] :
-    ['Trash', '휴지통', '삭제한 기록을 다시 살리거나 영구 삭제할 수 있습니다.'];
+  const title = room ? spaces[room][1] : name === 'search' ? '통합 검색' : '휴지통';
   const filter = (setter: (value: string) => void, value: string) => { setter(value); setOffset(0); };
 
   async function addYear() {
@@ -74,7 +73,7 @@ export function Room({ name, boot }: { name: Space | 'search' | 'trash'; boot: B
   }
 
   return <div className="room-page">
-    <header className="page-heading"><span className="eyebrow">{labels[0]}</span><h1>{labels[1]}</h1><p>{labels[2]}</p></header>
+    <header className="page-heading"><h1>{title}</h1></header>
     {room && <div className="page-actions">
       {kinds.filter(item => !['study_note','source','review','goal_log','entry','space_entry'].includes(item)).map(item =>
         <a className={'button ' + (item === kinds[0] ? 'primary' : 'secondary')} key={item}
@@ -87,7 +86,7 @@ export function Room({ name, boot }: { name: Space | 'search' | 'trash'; boot: B
         }} /></label>}
     </div>}
     {error && <Notice error>{error}</Notice>}
-    {notice && <Notice>{notice}</Notice>}
+    {notice && <Notice tone="success">{notice}</Notice>}
     {room === 'yearly' && <section className="context-panel">
       <div className="section-head"><h2>연도 관리</h2><div className="field-line"><input type="number" min="1900" max="9999" aria-label="추가할 연도" value={yearInput} onChange={event => setYearInput(event.target.value)} />
         <button onClick={() => void addYear()}>연도 추가</button></div></div>

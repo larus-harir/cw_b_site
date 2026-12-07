@@ -60,7 +60,7 @@ export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () =
     });
   }
   return <div className="settings-page">
-    <header className="page-heading"><span className="eyebrow">Settings</span><h1>설정</h1><p>작업실의 표시 방식과 데이터 관리를 설정하세요.</p></header>
+    <header className="page-heading"><h1>설정</h1></header>
     {boot.authMode === 'passkey' && <Suspense><AddPasskeyButton /></Suspense>}
     {error && <Notice error>{error}</Notice>}{status && <Notice>{status}</Notice>}
     <section className="editor-panel"><h2>홈 섹션</h2>
@@ -115,7 +115,7 @@ export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () =
         <p className="muted">원본, 미리보기, 공개 이미지와 백업을 포함합니다. {gigabytes(usage.warningBytes)}부터 경고하고 {gigabytes(usage.limitBytes)}에서 새 이미지 업로드를 제한합니다.</p>
         {usage.measuredAt && <p className="muted">마지막 버킷 확인 {backupTime.format(new Date(usage.measuredAt))}</p>}
         {usage.bytes >= usage.limitBytes ? <Notice error>R2 사용량이 9GB에 도달했습니다. 새 이미지 저장이 제한됩니다.</Notice>
-          : usage.bytes >= usage.warningBytes && <Notice>R2 사용량이 8GB에 도달했습니다.</Notice>}</>}
+          : usage.bytes >= usage.warningBytes && <Notice tone="warning">R2 사용량이 8GB에 도달했습니다.</Notice>}</>}
       <div className="field-line"><button className="primary" disabled={busy} onClick={() => void run(async () => {
         const response = await fetchChecked(owner + '/backup');
         download(await response.blob(), 'cw_b_site-backup.zip'); backups.refresh(); setStatus('백업 파일을 생성했습니다.');
@@ -136,7 +136,7 @@ export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () =
       <h3>최근 백업 상태 · 한국 시간</h3>
       {backups.error && <Notice error>{backups.error}</Notice>}
       {!backups.loading && !backups.data?.length && <p className="muted">기록된 백업 실행이 없습니다.</p>}
-      <div className="backup-events">{backups.data?.map(item => <div key={item.id}><time>{backupTime.format(new Date(item.created_at))}</time><strong>{item.status === 'success' ? '성공' : '실패'}</strong><span>{item.message}</span></div>)}</div>
+      <div className="backup-events">{backups.data?.map(item => <div key={item.id}><time>{backupTime.format(new Date(item.created_at))}</time><strong className={item.status === 'success' ? 'status-success' : 'status-error'}>{item.status === 'success' ? '성공' : '실패'}</strong><span>{item.message}</span></div>)}</div>
     </section>
   </div>;
 }

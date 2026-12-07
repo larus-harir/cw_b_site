@@ -28,7 +28,7 @@ const ignoreDialog = (dialog: import('@playwright/test').Dialog) => dialog.accep
 
 test('desktop and 320px navigation, memo and long Korean Markdown autosave', async ({ page }) => {
   await page.goto('/app');
-  await expect(page.getByRole('heading', { name: 'cw_b_site.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'cw_b_site', exact: true })).toBeVisible();
   await page.getByRole('link', { name: '빠른 메모' }).click();
   await page.getByRole('textbox', { name: '본문' }).fill('아침에 적은 메모와 체크리스트\n\n- [x] 읽기\n- [ ] 쓰기');
   await expect(page.getByRole('status').filter({ hasText: '저장 완료' })).toBeVisible();
@@ -57,9 +57,10 @@ test('desktop and 320px navigation, memo and long Korean Markdown autosave', asy
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/app');
   await page.getByRole('button', { name: '탐색 열기' }).click();
-  await expect(page.getByRole('navigation').getByRole('link', { name: 'Photography' })).toBeVisible();
+  await expect(page.getByRole('navigation').getByRole('link', { name: '사진', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('heading', { name: 'cw_b_site.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '탐색 열기' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'cw_b_site', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 

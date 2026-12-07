@@ -1,5 +1,5 @@
-import { ArrowUpRight, BookOpen, ChevronRight, LockKeyhole, LogOut, Menu, Moon, Plus, Search, Sun, Trash2 } from 'lucide-react';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { ArrowUpRight, BookOpen, ChevronRight, LogOut, Menu, Plus, Search, Trash2 } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { spaces, type Space } from '../shared/catalog';
 import type { Bootstrap } from '../shared/types';
@@ -9,6 +9,8 @@ import { Home } from './home';
 import { icons, newUrl, route } from './navigation';
 import { PublicSite } from './public';
 import { SettingsPage } from './settings';
+import { initializeTheme, ThemeToggle } from './theme';
+import '@fontsource-variable/noto-sans-kr';
 import './style.css';
 
 const LoginPage = lazy(() => import('./login').then(module => ({ default: module.LoginPage })));
@@ -17,35 +19,34 @@ const EditorPage = lazy(() => import('./editor').then(module => ({ default: modu
 
 const path = location.pathname.split('/').filter(Boolean);
 const home = '/app';
+const initialTheme = initializeTheme();
 const primary = ['memo','writing','study','culture','photography','yearly','personal','spaces'] as const;
 
 function Workspace() {
   const [menu, setMenu] = useState(false);
+  const menuToggle = useRef<HTMLButtonElement>(null);
+  const menuFirstLink = useRef<HTMLAnchorElement>(null);
+  useEffect(() => { if (menu) menuFirstLink.current?.focus(); }, [menu]);
   const [search, setSearch] = useState('');
-  const [theme, setTheme] = useState(() => {
-    try { return localStorage.getItem('cw_b_site:theme') || 'light'; } catch { return 'light'; }
-  });
   const load = useLoad<Bootstrap>(owner + '/bootstrap');
   const [ready, setReady] = useState<Bootstrap>();
   useEffect(() => { if (load.data) setReady(load.data); }, [load.data]);
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try { localStorage.setItem('cw_b_site:theme', theme); } catch { /* Browser storage is optional. */ }
-  }, [theme]);
   useEffect(() => {
     const desktopSearch = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault(); document.getElementById('top-search')?.focus();
       }
-      if (event.key === 'Escape') setMenu(false);
+      if (menu && event.key === 'Escape') {
+        setMenu(false);
+        menuToggle.current?.focus();
+      }
     };
     window.addEventListener('keydown', desktopSearch);
     return () => window.removeEventListener('keydown', desktopSearch);
-  }, []);
+  }, [menu]);
   const page = path[0] === 'app' ? path[1] ?? 'home' : 'home';
-  const label = page in spaces ? spaces[page as Space][0] : ({ home: 'Home', new: '새 기록', record: '기록', settings: 'Settings', search: 'Search', trash: '휴지통' }[page] ?? 'Home');
+  const label = page in spaces ? spaces[page as Space][1] : ({ home: '홈', new: '새 기록', record: '기록', settings: '설정', search: '검색', trash: '휴지통' }[page] ?? '홈');
   const boot = load.data ?? ready;
-  const ThemeIcon = theme === 'dark' ? Sun : Moon;
 
   async function logout() {
     if (!confirm('로그아웃하면 이 브라우저에만 저장된 임시 초안이 삭제됩니다. 계속할까요?')) return;
@@ -64,28 +65,28 @@ function Workspace() {
   }
 
   return <div className="workspace">
-    {menu && <button className="mobile-scrim" onClick={() => setMenu(false)} aria-label="탐색 닫기" />}
+    {menu && <button className="mobile-scrim" onClick={() => { setMenu(false); menuToggle.current?.focus(); }} aria-label="탐색 닫기" />}
     <aside className={menu ? 'sidebar sidebar-open' : 'sidebar'} aria-label="작업실 탐색">
-      <a className="brand" href={home}><span className="brand-icon"><BookOpen size={19} strokeWidth={1.7} /></span><span>cw_b_site<span>.</span><small>개인 작업실</small></span></a>
+      <a className="brand" href={home} ref={menuFirstLink}><span className="brand-icon"><BookOpen size={19} strokeWidth={1.7} /></span><span>cw_b_site<span aria-hidden="true">.</span></span></a>
       <nav className="side-nav">
-        <p>작업실</p>{nav('home','Home',home)}
-        {primary.map(name => nav(name, spaces[name][0], route(name)))}
-        <p className="side-section">관리</p>
-        {nav('public','Public','/public')}{nav('settings','Settings',route('settings'))}
+        {nav('home','홈',home)}
+        {primary.map(name => nav(name, spaces[name][1], route(name)))}
+        <hr className="side-section" />
+        {nav('public','공개 홈페이지','/')}{nav('settings','설정',route('settings'))}
         <a href={route('trash')} aria-current={page === 'trash' ? 'page' : undefined}><Trash2 size={17} strokeWidth={1.7} /><span>휴지통</span></a>
       </nav>
-      <div className="sidebar-footer"><LockKeyhole size={15} /><span>나만의 공간</span><button className="side-logout" aria-label="로그아웃" title="로그아웃" onClick={() => void logout()}><LogOut size={16} /></button></div>
+      <div className="sidebar-footer"><button className="side-logout" aria-label="로그아웃" title="로그아웃" onClick={() => void logout()}><LogOut size={16} /></button></div>
     </aside>
     <div className="work-area">
       <header className="topbar">
-        <div className="breadcrumb"><button className="icon-button mobile-menu" aria-expanded={menu} aria-label="탐색 열기" onClick={() => setMenu(!menu)}><Menu size={21} /></button>
+        <div className="breadcrumb"><button className="icon-button mobile-menu" ref={menuToggle} aria-expanded={menu} aria-label="탐색 열기" onClick={() => setMenu(!menu)}><Menu size={21} /></button>
           <a href={home}>작업실</a><ChevronRight size={13} /><span>{label}</span></div>
         <div className="top-actions"><form className="top-search" action={route('search')}><Search size={16} />
           <input id="top-search" name="q" type="search" aria-label="통합 검색" placeholder="기록 검색..." value={search} onChange={event => setSearch(event.target.value)} />
           <kbd>Ctrl K</kbd></form>
           <a className="icon-button mobile-search" href={route('search')} aria-label="통합 검색"><Search size={19} /></a>
-          <button className="icon-button theme-toggle" aria-label={theme === 'dark' ? '라이트 모드' : '다크 모드'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><ThemeIcon size={18} /></button>
-          <a className="button primary top-new" href={newUrl('memo')}><Plus size={17} /><span>새 기록</span></a></div>
+          <ThemeToggle initial={initialTheme} />
+          <a className="button primary top-new" aria-label="새 기록" href={newUrl('memo')}><Plus size={17} /><span>새 기록</span></a></div>
       </header>
       <div className="main-content">
         {!boot && load.loading && <Notice>작업실을 불러오는 중…</Notice>}
@@ -98,4 +99,4 @@ function Workspace() {
   </div>;
 }
 const container = document.getElementById('root');
-if (container) createRoot(container).render((!path.length || path[0] === 'public') ? <PublicSite slug={path[1]} /> : path[0] === 'login' ? <Suspense fallback={<Notice>로그인을 준비하는 중…</Notice>}><LoginPage /></Suspense> : <Workspace />);
+if (container) createRoot(container).render((!path.length || path[0] === 'public') ? <PublicSite slug={path[1]} themeToggle={<ThemeToggle initial={initialTheme} />} /> : path[0] === 'login' ? <Suspense fallback={<Notice>로그인을 준비하는 중…</Notice>}><LoginPage themeToggle={<ThemeToggle initial={initialTheme} />} /></Suspense> : <Workspace />);
