@@ -16,11 +16,13 @@ for (let attempt = 0; attempt < 12; attempt++) {
   await setTimeout(5000);
 }
 assert.equal(ready?.status, 200, '공개 API가 응답하지 않습니다.');
-assert.ok(Array.isArray((await ready.json()).items), '공개 API가 예상한 형식을 반환하지 않았습니다.');
+const feed = await ready.json();
+assert.ok(Array.isArray(feed.items) && Array.isArray(feed.types), '공개 피드 API가 예상한 형식을 반환하지 않았습니다.');
+for (const post of feed.items) assert.ok(post.visibility === 'public' && Array.isArray(post.images));
 assert.equal(home?.status, 200, '공개 홈페이지에서 로그인을 요청합니다.');
 assert.match(await home.text(), /<title>cw_b_site<\/title>/);
 assert.equal((await request('/api/public', 'POST')).status, 404, '공개 API에서 쓰기 요청을 처리합니다.');
-for (const path of ['/app', '/api/owner/storage', '/api/owner/bootstrap', '/api/owner/files/00000000-0000-4000-8000-000000000000']) {
+for (const path of ['/app', '/api/owner/storage', '/api/owner/bootstrap', '/app/calendar', '/api/owner/calendar', '/api/owner/calendar/days?from=2028-03-01&to=2028-03-31', '/api/owner/files/00000000-0000-4000-8000-000000000000']) {
   const response = await request(path);
   assert.ok([302,401,403].includes(response.status), path + ': 익명 접근이 차단되지 않았습니다.');
 }
@@ -35,4 +37,4 @@ if (auth === 'passkey') {
   assert.equal(state.status, 200, '패스키 설정, Worker 시크릿 또는 D1 마이그레이션을 확인해 주세요.');
   assert.equal(typeof (await state.json()).enrolled, 'boolean');
 }
-console.log('공개 홈페이지와 읽기 전용 API, 패스키 화면, 익명 작업실·첨부·백업 차단을 확인했습니다.');
+console.log('공개 홈페이지와 읽기 전용 API, 패스키 화면, 익명 작업실·캘린더·첨부·백업 차단을 확인했습니다.');

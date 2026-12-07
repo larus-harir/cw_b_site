@@ -19,6 +19,9 @@ erDiagram
   ASSETS ||--o{ RECORD_ASSETS : "객체"
   RECORDS ||--o{ ALBUM_ITEMS : "정렬된 사진"
   RECORDS ||--o| PUBLICATIONS : "공개 스냅샷"
+  PUBLICATIONS ||--o| PUBLICATION_DETAILS : "공개 유형과 작품 정보"
+  PUBLICATIONS ||--o{ PUBLICATION_IMAGES : "선택한 이미지"
+  RECORDS |o--o{ CALENDAR_EVENTS : "일정의 관련 기록"
 ```
 
 `records`는 제목, Markdown 원문, 연도, 활동일, 작성·수정 시간, 고정 및 즐겨찾기, 버전, 삭제 시간을 관리합니다. 소유권은 환경당 소유자 1명입니다. 패스키 모드에서는 인증 테이블이 기록과 분리되며, Access 모드에서는 검증된 소유자 이메일로 접근을 제한합니다. 시간은 UTC ISO로 저장하고 활동일은 날짜만 저장합니다. 화면은 Asia/Seoul 기준입니다.
@@ -36,3 +39,7 @@ erDiagram
 `0003_passkeys.sql`은 공개 키·세션 해시·재사용 방지 자료를, `0004_publication_cleanup.sql`은 만료 대상 공개 객체 키를 관리합니다. 휴대용 백업에는 이 운영 테이블을 넣지 않습니다. D1의 네이티브 시점 복구에는 같은 DB의 운영 테이블도 포함되므로 복구 후 인증과 공개 설정을 다시 확인합니다.
 
 `0005_r2_usage.sql`은 실제 버킷 측정값과 동시에 진행 중인 저장 예약을 보관합니다. 용량 정보는 별도 R2의 내용으로부터 다시 산정하므로 휴대용 데이터 백업에 포함하지 않습니다.
+
+`0006_feed_calendar.sql`은 기존 공유 UUID와 단일 이미지 주소를 유지합니다. 추가된 `publication_details`에는 공개 피드에 복제하는 작품명, 창작자, 분류와 실제 유형을 저장합니다. `publication_images`에는 명시적으로 고른 공개 사본의 객체 키와 순서를 저장합니다. 원본 관계를 해제해도 이미 발행한 스냅샷은 소유자가 갱신하거나 철회할 때까지 보존됩니다.
+
+`calendar_events`의 날짜와 시간은 한국 시간 기준의 날짜 및 시각입니다. 시작일과 종료일은 모두 포함합니다. 종일 일정은 시작·종료 시각이 비어 있습니다. 서버 생성·수정 시각은 UTC이며, 버전이 일치할 때만 수정과 삭제를 허용합니다. 선택적 관련 기록의 영구 삭제 시 일정은 보존하고 연결만 해제합니다.

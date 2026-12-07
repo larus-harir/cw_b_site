@@ -1,19 +1,22 @@
 import { useState } from 'react';
-import { ArrowRight, ArrowUpRight, CalendarDays, Plus } from 'lucide-react';
-import { seoulDate, seoulYear, spaces, type Space } from '../shared/catalog';
+import { ArrowRight, CalendarDays, Plus } from 'lucide-react';
+import { catalog, kindList, seoulDate, seoulYear } from '../shared/catalog';
 import type { Bootstrap, Section } from '../shared/types';
 import { listPath, owner, useLoad, type RecordPage } from './client';
 import { Empty, Notice, RecordList } from './components';
-import { icons, newUrl, route } from './navigation';
+import { CalendarHome } from './calendar';
+import { newUrl, route } from './navigation';
 
 export const sectionNames: Record<Section, string> = {
   yearly: '연간 목표', recent: '최근 기록', study: '진행 중인 학습', culture: '최근 감상', photography: '최근 추가한 사진',
-  favorites: '고정 및 즐겨찾기', spaces: '나의 공간',
+  favorites: '고정 및 즐겨찾기', spaces: '기타', calendar_today: '오늘 일정', calendar_upcoming: '다가오는 일정', calendar_mini: '미니 캘린더',
 };
-const shortcuts = ['memo','writing','study','culture','photography','yearly','personal','spaces'] as const;
-const homeQuery: Record<Exclude<Section, 'yearly'>, Record<string, string | number>> = {
-  recent: { sort: 'recent' }, study: { kind: 'study_project', state: '진행 중' }, culture: { kind: 'review', sort: 'date' },
-  photography: { kind: 'photo' }, favorites: { favorite: 1 }, spaces: { kind: 'space', home: 1 },
+type CalendarSection = 'calendar_today' | 'calendar_upcoming' | 'calendar_mini';
+type RecordSection = Exclude<Section, 'yearly' | CalendarSection>;
+const activeKinds = kindList.filter(kind => catalog[kind].space !== 'personal').join(',');
+const homeQuery: Record<RecordSection, Record<string, string | number>> = {
+  recent: { kind: activeKinds, sort: 'recent' }, study: { kind: 'study_project', state: '진행 중' }, culture: { kind: 'review', sort: 'date' },
+  photography: { kind: 'photo' }, favorites: { kind: activeKinds, favorite: 1 }, spaces: { kind: 'space', home: 1 },
 };
 
 export function Home({ boot }: { boot: Bootstrap }) {
@@ -26,26 +29,20 @@ export function Home({ boot }: { boot: Bootstrap }) {
         <h1 id="hero-title">cw_b_site</h1>
       </div>
       <div className="hero-actions"><a className="button primary" href={newUrl('memo')}><Plus size={18} />빠른 메모</a>
-        <a className="button secondary" href={newUrl('writing')}>새 글 쓰기</a></div>
-    </section>
-    <section className="rooms-section" id="workspaces"><div className="section-head"><h2>나의 작업실</h2></div>
-      <div className="shortcuts">{shortcuts.map(key => <RoomLink key={key} name={key} />)}</div>
+        <a className="button secondary" href={newUrl('writing')}>새 글 쓰기</a>
+        <a className="button secondary" href={route('calendar?new=1')}>일정 추가</a></div>
     </section>
     <div className="home-grid">{boot.settings.sections.map(section => section === 'yearly'
-      ? <YearWidget key={section} boot={boot} /> : <HomeSection key={section} section={section} />)}</div>
+      ? <YearWidget key={section} boot={boot} /> : section === 'calendar_today' || section === 'calendar_upcoming' || section === 'calendar_mini'
+        ? <CalendarHome key={section} mode={section} /> : <HomeSection key={section} section={section} />)}</div>
   </div>;
 }
 
-function RoomLink({ name }: { name: Space }) {
-  const Icon = icons[name];
-  return <a className="room-link" href={route(name)}><span className="room-icon"><Icon size={19} strokeWidth={1.65} /></span>
-    <strong>{spaces[name][1]}</strong><ArrowUpRight className="room-arrow" size={15} /></a>;
-}
-
-function HomeSection({ section }: { section: Exclude<Section, 'yearly'> }) {
+function HomeSection({ section }: { section: RecordSection }) {
   const data = useLoad<RecordPage>(listPath({ ...homeQuery[section], limit: section === 'spaces' ? 25 : 4 }));
   const items = data.data?.items.filter(item => section !== 'spaces' || item.details.show_home === '표시') ?? [];
   const href = route(section === 'recent' ? 'search' : section === 'favorites' ? 'search?favorite=1' : section);
+  if (data.data && !items.length && !['recent','study'].includes(section)) return null;
   return <section className="home-panel">
     <div className="section-head"><h2>{sectionNames[section]}</h2><a className="text-link" href={href}>전체 보기<ArrowRight size={15} /></a></div>
     {data.loading && <Notice>불러오는 중…</Notice>}

@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -43,6 +44,7 @@ test('desktop and 320px navigation, memo and long Korean Markdown autosave', asy
   await expect(page.getByRole('status').filter({ hasText: '저장 완료' })).toBeVisible();
   await page.getByRole('textbox', { name: '본문' }).fill('두 번째 내용');
   await expect(page.getByRole('status').filter({ hasText: '저장 완료' })).toBeVisible();
+  await page.getByText('세부 설정 및 기록 관리').click();
   await page.getByRole('button', { name: '수정 이력' }).click();
   await page.getByRole('button', { name: /버전 1/ }).click();
   page.once('dialog', ignoreDialog);
@@ -157,13 +159,21 @@ test('multi-photo, ordered album, checked ZIP, split backup and fresh D1/R2 rest
   const restoredOrder = [...album.album].reverse();
   const albumInput = record('album', album.title, { id: album.id, album: restoredOrder, details: album.details });
   expect((await save(api, albumInput, album.version)).album).toEqual(restoredOrder);
-  const sections = ['photography','yearly','recent'];
+  const calendarEvent = { id: crypto.randomUUID(), title: '백업 일정', start_on: '2028-02-28', end_on: '2028-03-02',
+    start_time: '08:00', end_time: '19:00', location: '서재', notes: '여러 날 일정', category: '탐구', related_id: project.id };
+  expect((await api.put(owner + '/calendar/' + calendarEvent.id, { headers: originHeaders, data: { event: calendarEvent, expected: null } })).ok()).toBe(true);
+  const sections = ['photography','yearly','recent','calendar_today'];
   expect((await api.put(owner + '/settings', { headers: originHeaders, data: { sections, publicEnabled: true } })).ok()).toBe(true);
   const publishedPhoto = await api.post(owner + '/records/' + photos[0].id + '/publication', {
     headers: originHeaders, multipart: { visibility: 'public', version: String(photos[0].version), image: { name: 'photo.png', mimeType: 'image/png', buffer: png } },
   });
   expect(publishedPhoto.ok(), await publishedPhoto.text()).toBeTruthy();
   const slug = (await publishedPhoto.json()).publication.slug;
+  const publishedStudy = await api.post(owner + '/records/' + note.id + '/publication', {
+    headers: originHeaders, multipart: { visibility: 'public', version: String(note.version) },
+  });
+  expect(publishedStudy.ok(), await publishedStudy.text()).toBeTruthy();
+  const studySlug = (await publishedStudy.json()).publication.slug;
   expect((await api.get('/api/public/' + slug + '/image')).headers()['content-type']).toBe('image/png');
   expect((await api.post(owner + '/backup/database', { headers: originHeaders, data: {} })).ok()).toBe(true);
   const events = await (await api.get(owner + '/backup-status')).json();
@@ -180,12 +190,29 @@ test('multi-photo, ordered album, checked ZIP, split backup and fresh D1/R2 rest
   });
   const preview = await requestRestore(bytes);
   expect(preview.ok(), await preview.text()).toBeTruthy();
-  expect((await preview.json()).files).toBeGreaterThan(0);
+  const restorePreview = await preview.json();
+  expect(restorePreview.files).toBeGreaterThan(0);
+  expect(restorePreview.events).toBe(1);
+  const legacy = unzipSync(bytes);
+  const legacyData = JSON.parse(Buffer.from(legacy['database/records.json']).toString());
+  legacyData.publications.find((entry: { slug: string }) => entry.slug === slug).image_key =
+    legacyData.publication_images.find((entry: { slug: string }) => entry.slug === slug).image_key;
+  for (const table of ['publication_details','publication_images','calendar_events']) delete legacyData[table];
+  legacy['database/records.json'] = Buffer.from(JSON.stringify(legacyData));
+  const manifest = JSON.parse(Buffer.from(legacy['manifest.json']).toString());
+  manifest.files['database/records.json'] = { bytes: legacy['database/records.json'].length,
+    sha256: createHash('sha256').update(legacy['database/records.json']).digest('hex') };
+  legacy['manifest.json'] = Buffer.from(JSON.stringify(manifest));
+  const legacyPreview = await requestRestore(Buffer.from(zipSync(legacy, { level: 0 })));
+  expect(legacyPreview.ok(), await legacyPreview.text()).toBeTruthy();
+  expect((await legacyPreview.json()).events).toBe(0);
   files['README.txt'][0] ^= 1;
   expect((await requestRestore(Buffer.from(zipSync(files, { level: 0 })))).status()).toBe(400);
   const restored = await requestRestore(bytes, true);
   expect(restored.ok(), await restored.text()).toBeTruthy();
   expect((await requestRestore(bytes, true)).status()).toBe(409);
+  const restoredCalendar = await (await api.get(target + owner + '/calendar?from=2028-03-01&to=2028-03-01')).json();
+  expect(restoredCalendar.items).toEqual([expect.objectContaining(calendarEvent)]);
   const restoredAlbum = await (await api.get(target + owner + '/records/' + album.id)).json();
   expect(restoredAlbum.album).toEqual(restoredOrder);
   expect(await (await api.get(target + owner + '/files/' + photos[0].assets[0].id)).body()).toEqual(png);
@@ -203,6 +230,8 @@ test('multi-photo, ordered album, checked ZIP, split backup and fresh D1/R2 rest
   expect((await api.get(target + '/api/public/' + slug)).ok()).toBe(true);
   expect(await (await api.get(target + '/api/public/' + slug + '/image')).body()).toEqual(png);
 
+  expect((await (await api.get(target + '/api/public/' + studySlug)).json()).kind).toBe('study_note');
+
   const dir = mkdtempSync(join(tmpdir(), 'cw-export-test-'));
   try {
     const backedUp = spawnSync(process.execPath, ['scripts/export.mjs', origin, join(dir, 'export')],
@@ -210,7 +239,8 @@ test('multi-photo, ordered album, checked ZIP, split backup and fresh D1/R2 rest
     expect(backedUp.status, backedUp.stderr).toBe(0);
     const inputSQL = join(dir, 'native.sql');
     const schema = readFileSync('migrations/0001_records.sql', 'utf8');
-    const auth = readFileSync('migrations/0003_passkeys.sql', 'utf8');
+    const auth = ['0003_passkeys', '0004_publication_cleanup', '0006_feed_calendar']
+      .map(name => readFileSync('migrations/' + name + '.sql', 'utf8')).join('\n');
     writeFileSync(inputSQL, schema + auth + readFileSync(join(dir, 'export', 'database/database.sql'), 'utf8') +
       "INSERT INTO owner_sessions VALUES ('excluded-test-session', 42);");
     const native = spawnSync(process.execPath, ['scripts/export.mjs', origin, join(dir, 'native'), inputSQL, join(dir, 'export')],
@@ -225,6 +255,8 @@ test('multi-photo, ordered album, checked ZIP, split backup and fresh D1/R2 rest
       const normalized = readFileSync(join(dir, 'restored', 'cloudflare-import.sql'), 'utf8');
       stagingDB.exec('BEGIN;\n' + normalized + '\nCOMMIT;');
       expect(stagingDB.prepare('SELECT public_enabled FROM settings').get()?.public_enabled).toBe(0);
+      expect(stagingDB.prepare('SELECT related_id FROM calendar_events').get()?.related_id).toBe(project.id);
+      expect(stagingDB.prepare('SELECT kind FROM publication_details WHERE slug=?').get(studySlug)?.kind).toBe('study_note');
       expect(stagingDB.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
       expect(stagingDB.prepare("SELECT name FROM d1_migrations WHERE name='0002_initial_data.sql'").get()).toBeDefined();
       expect(() => stagingDB.exec(normalized)).toThrow();
@@ -255,8 +287,8 @@ test('all workspace entries remain usable at 320px in dark mode', async ({ page 
   await page.goto('/app');
   await page.getByRole('button', { name: '다크 모드' }).click();
   const rooms = [
-    ['memo','메모'], ['writing','글쓰기'], ['study','학습'], ['culture','감상'], ['photography','사진'],
-    ['yearly','연간 기록'], ['personal','개인 관리'], ['spaces','나의 공간'], ['search','통합 검색'],
+    ['memo','메모'], ['writing','글쓰기'], ['study','학습'], ['culture','문화'], ['photography','사진'],
+    ['yearly','연간 목표'], ['calendar','캘린더'], ['personal','보관된 개인 관리'], ['spaces','기타'], ['search','통합 검색'],
     ['settings','설정'], ['trash','휴지통'],
   ];
   for (const [path, heading] of rooms) {
@@ -265,6 +297,7 @@ test('all workspace entries remain usable at 320px in dark mode', async ({ page 
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await page.evaluate(() => document.fonts.ready);
     if (path === 'photography') {
+      await page.getByText('세부 필터').click();
       await expect(page.getByRole('searchbox', { name: '장비 필터' })).toBeVisible();
       const bounds = await page.getByRole('searchbox', { name: '장비 필터' }).boundingBox();
       expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320);

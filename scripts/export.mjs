@@ -126,6 +126,7 @@ try {
       if (asset.thumbnail) yield ['thumb/' + asset.id, null];
     }
     for (const publication of rows('publications')) if (publication.image_key) yield [publication.image_key, null];
+    for (const image of rows('publication_images')) yield [image.image_key, null];
   }
   for (const [object, original] of objects()) {
     if (!known.test(object)) throw new Error('잘못된 객체 경로입니다.');

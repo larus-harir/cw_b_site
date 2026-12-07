@@ -14,9 +14,14 @@ const created = () => new Date().toISOString();
 const sqlValue = (value: Row[string]) => value === null ? 'NULL' : typeof value === 'number'
   ? String(value) : "CAST(X'" + Array.from(strToU8(value), byte => byte.toString(16).padStart(2, '0')).join('') + "' AS TEXT)";
 const identifier = (name: string) => '"' + name.replaceAll('"', '""') + '"';
+const addedTables = ['publication_details', 'publication_images', 'calendar_events'];
+const publishedPaths = (data: Data) => [
+  ...data.publications.flatMap(row => row.image_key ? [String(row.image_key)] : []),
+  ...data.publication_images.map(row => String(row.image_key)),
+];
 const filePaths = (data: Data) => [
   ...data.assets.flatMap(row => [privateKey(String(row.id)), ...(row.thumbnail ? [thumbKey(String(row.id))] : [])]),
-  ...data.publications.flatMap(row => row.image_key ? [String(row.image_key)] : []),
+  ...publishedPaths(data),
 ];
 const validKey = /^(private|thumb|published)\/[\da-f-]{36}$/i;
 const manifestSchema = z.object({
@@ -100,6 +105,8 @@ export async function decodeBundle(env: Env, bytes: Uint8Array<ArrayBuffer>) {
     }
   }
   const data = dataSchema.parse(readJson(files['database/records.json']));
+  // Version 1 exports from before the feed/calendar migration lack these additive tables.
+  if (addedTables.every(table => !Object.hasOwn(data, table))) for (const table of addedTables) data[table] = [];
   if (Object.keys(data).length !== tables.length || tables.some(table => !Object.hasOwn(data, table))) throw new InputError('백업 스키마 버전을 확인해 주세요.');
   const schema = await env.DB.batch<{ name: string }>(tables.map(table => env.DB.prepare(`PRAGMA table_info(${table})`)));
   const columns = schema.map(result => result.results.map(column => column.name));
@@ -120,8 +127,9 @@ export async function decodeBundle(env: Env, bytes: Uint8Array<ArrayBuffer>) {
         await digest(original) !== entry.digest) throw new InputError('원본 파일 검증에 실패했습니다.');
     if (entry.thumbnail && fileMime(files['assets/' + thumbKey(String(entry.id))]) !== 'image/webp') throw new InputError('썸네일 형식이 올바르지 않습니다.');
   }
-  for (const entry of data.publications) {
-    if (entry.image_key && stripPng(new Uint8Array(files['assets/' + entry.image_key])).length !== files['assets/' + entry.image_key].length) {
+  for (const key of publishedPaths(data)) {
+    const content = files['assets/' + key];
+    if (!key.startsWith('published/') || stripPng(new Uint8Array(content)).length !== content.length) {
       throw new InputError('공개 사진에 제거할 메타데이터가 있습니다.');
     }
   }
@@ -135,10 +143,10 @@ function readJson(bytes: Uint8Array) {
 
 export async function restoreBundle(env: Env, bytes: Uint8Array<ArrayBuffer>, confirm: boolean) {
   const bundle = await decodeBundle(env, bytes);
-  const preview = { createdAt: bundle.manifest.createdAt, records: bundle.data.records.length, files: bundle.paths.length };
+  const preview = { createdAt: bundle.manifest.createdAt, records: bundle.data.records.length, events: bundle.data.calendar_events.length, files: bundle.paths.length };
   if (!confirm) return preview;
   // Only an empty target is accepted. Build a pre-restore copy before any write.
-  const occupied = await env.DB.prepare("SELECT EXISTS(SELECT 1 FROM records) OR EXISTS(SELECT 1 FROM assets) AS occupied").first<number>('occupied');
+  const occupied = await env.DB.prepare("SELECT EXISTS(SELECT 1 FROM records) OR EXISTS(SELECT 1 FROM assets) OR EXISTS(SELECT 1 FROM calendar_events) AS occupied").first<number>('occupied');
   if (occupied) throw new InputError('기록 또는 파일이 있는 환경에는 가져올 수 없습니다. 별도 복원 환경을 사용해 주세요.', 409);
   const before = await backupBundle(env, true);
   await withStorageWrite(env, before.byteLength, 1, false, () => env.FILES.put('backups/pre-restore-' + crypto.randomUUID() + '.zip', before));
@@ -157,7 +165,7 @@ export async function restoreBundle(env: Env, bytes: Uint8Array<ArrayBuffer>, co
     });
     const statements = [
       env.DB.prepare(`INSERT INTO write_guard VALUES (CASE WHEN NOT EXISTS(SELECT 1 FROM records)
-        AND NOT EXISTS(SELECT 1 FROM assets) THEN 1 ELSE 0 END)`),
+        AND NOT EXISTS(SELECT 1 FROM assets) AND NOT EXISTS(SELECT 1 FROM calendar_events) THEN 1 ELSE 0 END)`),
       env.DB.prepare('DELETE FROM write_guard'),
       ...['years','categories','tags','settings','backup_logs'].map(table => env.DB.prepare(`DELETE FROM ${table}`)),
     ];
@@ -184,7 +192,8 @@ export async function restoreBundle(env: Env, bytes: Uint8Array<ArrayBuffer>, co
       env.DB.prepare(`INSERT OR IGNORE INTO d1_migrations(name)
         SELECT '0003_passkeys.sql' WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE name='owner_passkeys')
         UNION ALL SELECT '0004_publication_cleanup.sql' WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE name='publication_cleanup')
-        UNION ALL SELECT '0005_r2_usage.sql' WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE name='r2_usage')`),
+        UNION ALL SELECT '0005_r2_usage.sql' WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE name='r2_usage')
+        UNION ALL SELECT '0006_feed_calendar.sql' WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE name='calendar_events')`),
     );
     statements.push(env.DB.prepare('INSERT INTO backup_logs VALUES (?,?,?,?,?)')
       .bind(crypto.randomUUID(), 'restore', 'success', '분리된 환경에 백업을 복원했습니다.', created()));

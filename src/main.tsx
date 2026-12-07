@@ -5,6 +5,7 @@ import { spaces, type Space } from '../shared/catalog';
 import type { Bootstrap } from '../shared/types';
 import { json, message, owner, request, useLoad } from './client';
 import { Notice } from './components';
+import { Calendar } from './calendar';
 import { Home } from './home';
 import { icons, newUrl, route } from './navigation';
 import { PublicSite } from './public';
@@ -20,7 +21,7 @@ const EditorPage = lazy(() => import('./editor').then(module => ({ default: modu
 const path = location.pathname.split('/').filter(Boolean);
 const home = '/app';
 const initialTheme = initializeTheme();
-const primary = ['memo','writing','study','culture','photography','yearly','personal','spaces'] as const;
+const primary = ['memo','writing','study','culture','photography','yearly','calendar','spaces'] as const;
 
 function Workspace() {
   const [menu, setMenu] = useState(false);
@@ -45,7 +46,7 @@ function Workspace() {
     return () => window.removeEventListener('keydown', desktopSearch);
   }, [menu]);
   const page = path[0] === 'app' ? path[1] ?? 'home' : 'home';
-  const label = page in spaces ? spaces[page as Space][1] : ({ home: '홈', new: '새 기록', record: '기록', settings: '설정', search: '검색', trash: '휴지통' }[page] ?? '홈');
+  const label = page in spaces ? spaces[page as Space][1] : ({ home: '홈', new: '새 기록', record: '기록', settings: '설정', calendar: '캘린더', search: '검색', trash: '휴지통' }[page] ?? '홈');
   const boot = load.data ?? ready;
 
   async function logout() {
@@ -70,7 +71,7 @@ function Workspace() {
       <a className="brand" href={home} ref={menuFirstLink}><span className="brand-icon"><BookOpen size={19} strokeWidth={1.7} /></span><span>cw_b_site<span aria-hidden="true">.</span></span></a>
       <nav className="side-nav">
         {nav('home','홈',home)}
-        {primary.map(name => nav(name, spaces[name][1], route(name)))}
+        {primary.map(name => nav(name, (name === 'calendar' ? '캘린더' : spaces[name][1]), route(name)))}
         <hr className="side-section" />
         {nav('public','공개 홈페이지','/')}{nav('settings','설정',route('settings'))}
         <a href={route('trash')} aria-current={page === 'trash' ? 'page' : undefined}><Trash2 size={17} strokeWidth={1.7} /><span>휴지통</span></a>
@@ -92,6 +93,7 @@ function Workspace() {
         {!boot && load.loading && <Notice>작업실을 불러오는 중…</Notice>}
         {load.error && <Notice error>{load.error} <button onClick={load.refresh}>다시 시도</button></Notice>}
         {boot && (page === 'settings' ? <SettingsPage boot={boot} refresh={load.refresh} /> :
+          page === 'calendar' ? <Calendar /> :
           page === 'record' || page === 'new' ? <Suspense fallback={<Notice>편집기를 불러오는 중…</Notice>}><EditorPage id={page === 'record' ? path[2] : undefined} boot={boot} /></Suspense> :
           page in spaces || page === 'search' || page === 'trash' ? <Suspense fallback={<Notice>기록을 불러오는 중…</Notice>}><Room name={page as Space | 'search' | 'trash'} boot={boot} /></Suspense> : <Home boot={boot} />)}
       </div>

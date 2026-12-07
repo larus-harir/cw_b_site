@@ -12,9 +12,22 @@ export type RecordInput = {
 };
 export type SiteRecord = RecordInput & {
   version: number; created_at: string; updated_at: string; deleted_at: string | null;
-  assets: PhotoFile[]; publication: { slug: string; visibility: Visibility; published_at: string } | null;
+  related_title?: string | null; assets: PhotoFile[]; publication: { slug: string; visibility: Visibility; published_at: string; images?: string[]; legacyImage?: boolean } | null;
 };
-export type RecordSummary = Pick<SiteRecord, 'id' | 'kind' | 'title' | 'body' | 'version' | 'year' | 'updated_at' | 'happened_on' | 'pinned' | 'favorite' | 'deleted_at' | 'details' | 'tags' | 'assets' | 'category_id'>;
+export type RecordSummary = Pick<SiteRecord, 'id' | 'kind' | 'title' | 'body' | 'version' | 'year' | 'updated_at' | 'happened_on' | 'pinned' | 'favorite' | 'deleted_at' | 'details' | 'tags' | 'assets' | 'category_id' | 'related_title'>;
 export type Category = { id: string; space: Space; name: string };
 export type Settings = { sections: Section[]; publicEnabled: boolean };
 export type Bootstrap = { authMode: 'passkey' | 'access'; settings: Settings; years: number[]; categories: Category[]; tags: string[] };
+
+export type CalendarInput = {
+  id: string; title: string; start_on: string; end_on: string;
+  start_time: string | null; end_time: string | null;
+  location: string; notes: string; category: string; related_id: string | null;
+};
+export type CalendarEvent = CalendarInput & { version: number };
+
+export type PublicKind = 'writing' | 'review' | 'photo' | 'album' | 'study_project' | 'study_note' | 'goal' | 'space_entry';
+export type PublicPost = {
+  slug: string; kind: PublicKind; title: string; body: string; published_at: string;
+  image: boolean; images: number[]; work_title: string | null; work_type: string | null; creator: string | null;
+};

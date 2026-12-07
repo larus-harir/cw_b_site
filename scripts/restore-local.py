@@ -42,7 +42,7 @@ def write_import(db, tables, destination):
         output.write("PRAGMA defer_foreign_keys=ON;\n")
         output.write("CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, "
                      "applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);\n")
-        schemas = ("0001_records.sql", "0003_passkeys.sql", "0004_publication_cleanup.sql", "0005_r2_usage.sql")
+        schemas = ("0001_records.sql", *extra_schemas)
         for migration in schemas:
             output.write((migrations / migration).read_text())
             output.write("\n")
@@ -58,14 +58,21 @@ def write_import(db, tables, destination):
 
 
 migrations = Path(__file__).resolve().parent.parent / "migrations"
+extra_schemas = ("0003_passkeys.sql", "0004_publication_cleanup.sql", "0005_r2_usage.sql", "0006_feed_calendar.sql")
+new_tables = {"publication_details", "publication_images", "calendar_events"}
+
 
 
 def restore_records(db, data):
     db.executescript((migrations / "0001_records.sql").read_text())
+    for migration in extra_schemas:
+        db.executescript((migrations / migration).read_text())
     db.execute("BEGIN")
     db.execute("PRAGMA defer_foreign_keys=ON")
     db.execute("DELETE FROM settings")
-    table_names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")} - {"write_guard"}
+    table_names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")} - {"write_guard", "owner_passkeys", "owner_sessions", "owner_used_challenges", "publication_cleanup", "r2_usage"}
+    if new_tables.isdisjoint(data):
+        data.update({table: [] for table in sorted(new_tables)})
     if set(data) != table_names:
         raise ValueError("DB 테이블 불일치")
     for table, rows in data.items():
@@ -90,8 +97,10 @@ def restore(root, destination, verify_only):
             raise ValueError("원본 바이트 수 불일치")
         if asset["thumbnail"]:
             required[f"thumb/{asset['id']}"] = None
-    for item in data["publications"]:
+    for item in (*data["publications"], *data.get("publication_images", [])):
         if item["image_key"]:
+            if not item["image_key"].startswith("published/"):
+                raise ValueError("공개 이미지 경로가 올바르지 않음")
             required[item["image_key"]] = None
     for key, digest in required.items():
         if not re.fullmatch(r"(private|thumb|published)/[\da-f-]{36}", key):
@@ -113,8 +122,6 @@ def restore(root, destination, verify_only):
         with sqlite3.connect(database) as db:
             restore_records(db, data)
             write_import(db, data, staging / "cloudflare-import.sql")
-            for migration in ("0003_passkeys.sql", "0004_publication_cleanup.sql", "0005_r2_usage.sql"):
-                db.executescript((migrations / migration).read_text())
         for key in required:
             target = staging / "objects" / key
             target.parent.mkdir(parents=True, exist_ok=True)

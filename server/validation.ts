@@ -42,10 +42,11 @@ export function validateRecord(value: unknown): RecordInput {
     }
   }
   const required: Partial<Record<Kind, string[]>> = {
-    review: ['work_id'], study_note: ['project_id'], goal_log: ['goal_id'],
+    review: ['work_id'], goal_log: ['goal_id'],
     entry: ['tracker_id', 'value'], scripture: ['book', 'chapter'], space_entry: ['space_id'],
   };
   if (required[record.kind]?.some(key => record.details[key] == null)) throw new InputError('필수 연결 또는 수치를 입력해 주세요.');
+  if (record.kind === 'study_note' && !record.details.project_id && !record.details.topic && !record.title) throw new InputError('학습 프로젝트 또는 탐구 주제를 입력해 주세요.');
   if ((record.kind === 'goal' || record.kind === 'reflection') && record.year === null) throw new InputError('연도를 선택해 주세요.');
   if (record.kind !== 'album' && record.album.length) throw new InputError('앨범에만 사진 순서를 지정할 수 있습니다.');
   if (record.links.includes(record.id)) throw new InputError('같은 기록을 연결할 수 없습니다.');

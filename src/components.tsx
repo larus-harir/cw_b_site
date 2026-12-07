@@ -19,7 +19,7 @@ export function RecordList({ items, gallery = false }: { items: RecordSummary[];
     return <a className={gallery ? 'gallery-item' : 'record-row'} href={editUrl(item.id)} key={item.id}>
       {gallery && (file ? <img className="gallery-photo" src={assetUrl(file.id, true)} alt={item.title} loading="lazy" />
         : <span className="gallery-photo no-photo"><FileText /></span>)}
-      <span className="record-text"><strong>{item.kind === 'space' && item.details.icon ? String(item.details.icon) + ' ' : ''}{item.title || (item.kind === 'memo' && item.body.trim().slice(0, 48)) || '제목 없음'}</strong>
+      <span className="record-text"><strong>{item.kind === 'space' && item.details.icon ? String(item.details.icon) + ' ' : ''}{item.title || item.related_title || (item.kind === 'memo' && item.body.trim().slice(0, 48)) || '제목 없음'}</strong>
         <span>{catalog[item.kind].label} · {dateLabel(item.happened_on ?? item.updated_at)}
           {item.tags.length ? ' · ' + item.tags.slice(0, 3).map(tag => '#' + tag).join(' ') : ''}</span></span>
       {item.pinned && <Pin size={15} aria-label="고정됨" />}{item.favorite && <Star size={15} aria-label="즐겨찾기" />}
@@ -27,9 +27,9 @@ export function RecordList({ items, gallery = false }: { items: RecordSummary[];
     </a>;
   })}</div>;
 }
-export function Pagination({ offset, next, onChange }: { offset: number; next: number | null; onChange: (offset: number) => void }) {
+export function Pagination({ offset, next, onChange, size = 30 }: { offset: number; next: number | null; size?: number; onChange: (offset: number) => void }) {
   if (!offset && next === null) return null;
-  return <nav className="pagination" aria-label="목록 페이지"><button type="button" disabled={!offset} onClick={() => onChange(Math.max(0, offset - 30))}><ChevronLeft size={16} />이전</button>
+  return <nav className="pagination" aria-label="목록 페이지"><button type="button" disabled={!offset} onClick={() => onChange(Math.max(0, offset - size))}><ChevronLeft size={16} />이전</button>
     <button type="button" disabled={next === null} onClick={() => next !== null && onChange(next)}>다음<ChevronRight size={16} /></button></nav>;
 }
 

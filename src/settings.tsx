@@ -19,7 +19,7 @@ export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () =
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [backupFile, setBackupFile] = useState<File>();
-  const [restore, setRestore] = useState<{ createdAt: string; records: number; files: number }>();
+  const [restore, setRestore] = useState<{ createdAt: string; records: number; events: number; files: number }>();
   const [confirmText, setConfirmText] = useState('');
   const [busy, setBusy] = useState(false);
   const [storageCheck, setStorageCheck] = useState(0);
@@ -79,6 +79,7 @@ export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () =
         await request(owner + '/settings', json('PUT', settings)); setStatus('사이트 설정을 저장했습니다.'); refresh();
       })}>사이트 설정 저장</button><a className="button secondary" href="/public">공개 사이트 열기</a></div>
     </section>
+    <section className="editor-panel"><h2>보관된 기능</h2><a className="button secondary" href="/app/personal">기존 개인 관리 기록 열기</a></section>
     <section className="editor-panel"><h2>분류 관리</h2>
       <div className="form-grid"><label>공간<select value={categorySpace} onChange={event => { setCategorySpace(event.target.value as Space); setCategoryId(''); setCategoryName(''); }}>
         {Object.entries(spaces).map(([name, labels]) => <option key={name} value={name}>{labels[1]}</option>)}</select></label>
@@ -128,7 +129,7 @@ export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () =
           setBackupFile(event.target.files?.[0]); setRestore(undefined); setConfirmText('');
         }} /></label></div>
       {backupFile && <div className="subpanel"><p>{backupFile.name}</p><button disabled={busy} onClick={() => void importFile(false)}>검증 및 미리보기</button>
-        {restore && <><p>기록 {restore.records}개, 실제 파일 {restore.files}개 · {dateLabel(restore.createdAt)}</p>
+        {restore && <><p>기록 {restore.records}개 · 일정 {restore.events}개, 실제 파일 {restore.files}개 · {dateLabel(restore.createdAt)}</p>
           <p>기록과 파일이 없는 별도 환경에서만 복원할 수 있습니다. 공개 기능은 꺼진 상태로 복원됩니다.</p>
           <label>확인 문구<input value={confirmText} onChange={event => setConfirmText(event.target.value)} placeholder="빈 환경에 복원" /></label>
           <button className="danger" disabled={busy || confirmText !== '빈 환경에 복원'} onClick={() => void importFile(true)}>복원 실행</button></>}</div>}

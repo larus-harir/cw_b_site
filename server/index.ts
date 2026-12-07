@@ -1,16 +1,18 @@
-import { imageCapacity, measureStorage, storageWarning, withStorageWrite } from './storage';
+import { listPublications, publicationLimit, publicationSources, publicImage, publicItem, publish, serializeSnapshot } from './publications';
+import { calendar } from './calendar';
+import { imageCapacity, measureStorage, storageWarning } from './storage';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { authenticationOptions, logoutPasskey, passkeyState, registerPasskey, registrationOptions, verifyPasskey } from './passkeys';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { ZodError, z } from 'zod';
-import { catalog, homeSections, spaces } from '../shared/catalog';
+import { homeSections, spaces } from '../shared/catalog';
 import type { RecordInput } from '../shared/types';
 import { backupAuthorized, isOwner, sameOrigin, type Env } from './auth';
 import { backupBundle, backupLog, backupObject, dailyBackup, exportIndex, restoreBundle } from './backup';
-import { assetResponse, originalLimit, publicImageLimit, stripPng, thumbnailLimit, upload } from './files';
-import { bootstrap, changed, getRecord, listRecords, publicItem, runGuarded, saveRecord, setDeleted } from './records';
-import { id, InputError, revision, tag, validateRecord, visibility, year } from './validation';
+import { assetResponse, originalLimit, thumbnailLimit, upload } from './files';
+import { bootstrap, getRecord, listRecords, moveGoal, saveRecord, setDeleted } from './records';
+import { id, InputError, revision, tag, validateRecord, year } from './validation';
 
 const app = new Hono<{ Bindings: Env }>();
 type C = Context<{ Bindings: Env }>;
@@ -65,14 +67,16 @@ app.use('/api/owner/*', async (c, next) => {
   if (!sameOrigin(c.req.raw)) return c.json({ error: '다른 사이트에서 보낸 요청을 처리할 수 없습니다.' }, 403);
   await next();
 });
+app.use('/api/owner/calendar/*', bounded(90_000));
+app.route('/api/owner/calendar', calendar);
 app.get('/api/owner/bootstrap', async c => c.json({ ...await bootstrap(c.env.DB), authMode: c.env.AUTH_MODE === 'passkey' ? 'passkey' : 'access' }));
 app.get('/api/owner/records', async c => c.json(await listRecords(c.env.DB, new URL(c.req.url).searchParams)));
 app.get('/api/owner/records/:id', async c => c.json(await getRecord(c.env.DB, pathId(c))));
 app.put('/api/owner/records/:id', bounded(1_200_000), async c => {
-  const { expected, record } = z.object({ expected: revision.nullable(), record: z.unknown() }).parse(await json(c));
+  const { expected, record, work } = z.object({ expected: revision.nullable(), record: z.unknown(), work: z.unknown().optional() }).parse(await json(c));
   const input = validateRecord(record);
   if (input.id !== pathId(c)) throw new InputError('기록 식별자가 일치하지 않습니다.');
-  return c.json(await saveRecord(c.env.DB, input, expected));
+  return c.json(await saveRecord(c.env.DB, input, expected, work === undefined ? undefined : validateRecord(work)));
 });
 app.post('/api/owner/records/:id/deletion', bounded(2000), async c => {
   const { version, action } = z.object({ version: revision, action: z.enum(['trash','restore','purge']) }).parse(await json(c));
@@ -103,6 +107,11 @@ app.post('/api/owner/records/:id/history/:version/restore', bounded(2000), async
   const record = { ...previous, kind: current.kind, details: current.kind === previous.kind ? previous.details : current.details,
     category_id: current.kind === previous.kind ? previous.category_id : current.category_id };
   return c.json(await saveRecord(c.env.DB, record, expected));
+});
+app.post('/api/owner/records/:id/order', bounded(2000), async c => {
+  const { version, direction } = z.object({ version: revision, direction: z.union([z.literal(-1), z.literal(1)]) }).parse(await json(c));
+  await moveGoal(c.env.DB, pathId(c), version, direction);
+  return c.json({ ok: true });
 });
 app.post('/api/owner/years', bounded(2000), async c => {
   const value = z.object({ year }).parse(await json(c));
@@ -179,77 +188,28 @@ app.get('/api/owner/storage', async c => {
     warningBytes: storageWarning, limitBytes: imageCapacity });
 });
 
-function publicText(text: string) {
-  const privatePath = /(?:https?:\/\/[^/\s<>()\]]+)?\/(?:api\/owner\/[^\s<>()\]]+|app\/record\/[\da-f-]{36})(?:\?[^\s<>()\]]*)?/gi;
-  return text.replace(privatePath, '[비공개 주소]');
-}
-
-app.post('/api/owner/records/:id/publication', bounded(publicImageLimit + 32_768), async c => {
-  const form = await c.req.formData();
-  const access = visibility.parse(form.get('visibility'));
-  const expected = revision.parse(Number(form.get('version')));
+app.get('/api/owner/records/:id/publication/sources', async c => {
   const record = await getRecord(c.env.DB, pathId(c));
-  if (!catalog[record.kind].publish || record.deleted_at) throw new InputError('이 기록 유형은 공개할 수 없습니다.', 403);
-  if (record.version !== expected) throw new InputError('최신 기록을 확인한 뒤 공개해 주세요.', 409);
-  const enabled = await c.env.DB.prepare('SELECT public_enabled FROM settings WHERE singleton=1').first<number>('public_enabled');
-  if (!enabled) throw new InputError('설정에서 공개 기능을 켜 주세요.', 403);
-  const file = form.get('image');
-  if (record.kind === 'photo' && !(file instanceof File)) throw new InputError('공개할 사진을 선택해 주세요.');
-  if (file instanceof File && record.kind !== 'photo') throw new InputError('공개 사진 기록에만 이미지를 추가할 수 있습니다.');
-  const slug = record.publication?.slug ?? crypto.randomUUID();
-  let imageKey: string | null = null;
-  let writingSnapshot = false;
-  try {
-    if (file instanceof File) {
-      const bytes = stripPng(new Uint8Array(await file.arrayBuffer()));
-      const key = 'published/' + crypto.randomUUID();
-      await withStorageWrite(c.env, bytes.byteLength, 1, true,
-        () => c.env.FILES.put(key, bytes, { httpMetadata: { contentType: 'image/png' } }));
-      imageKey = key;
-    }
-    writingSnapshot = true;
-    await runGuarded(c.env.DB, [
-      c.env.DB.prepare(`INSERT INTO publications(slug,record_id,kind,visibility,title,body,image_key,published_at)
-        SELECT ?,id,kind,?,?,?, ?,? FROM records WHERE id=? AND version=? AND deleted_at IS NULL
-        AND (SELECT public_enabled FROM settings WHERE singleton=1)=1
-        ON CONFLICT(record_id) DO UPDATE SET visibility=excluded.visibility,title=excluded.title,body=excluded.body,
-          image_key=excluded.image_key,published_at=excluded.published_at`)
-        .bind(slug, access, publicText(record.title), publicText(record.body), imageKey, new Date().toISOString(), record.id, expected),
-      ...changed(c.env.DB),
-    ]);
-  } catch (error) {
-    if (imageKey) {
-      const referenced = writingSnapshot ? await c.env.DB.prepare('SELECT 1 FROM publications WHERE image_key=?').bind(imageKey)
-        .first().then(Boolean).catch(() => true) : false;
-      if (!referenced && (!writingSnapshot || error instanceof InputError)) await c.env.FILES.delete(imageKey).catch(() => undefined);
-    }
-    throw error;
-  }
-  return c.json(await getRecord(c.env.DB, record.id));
+  return c.json(await publicationSources(c.env.DB, record));
 });
+app.post('/api/owner/records/:id/publication', bounded(publicationLimit), async c =>
+  c.json(await publish(c.env, pathId(c), await c.req.formData())));
 app.delete('/api/owner/records/:id/publication', async c => {
   await c.env.DB.prepare('DELETE FROM publications WHERE record_id=?').bind(pathId(c)).run();
   return c.json({ ok: true });
 });
-app.get('/api/public', async c => {
-  const offset = Math.max(0, Math.min(1_000_000, Math.floor(Number(c.req.query('offset')) || 0)));
-  const kind = c.req.query('kind') ?? '';
-  const { results } = await c.env.DB.prepare(`SELECT slug,kind,title,published_at,substr(body,1,180) AS body,image_key IS NOT NULL AS image
-    FROM publications WHERE visibility='public' AND (SELECT public_enabled FROM settings WHERE singleton=1)=1
-    AND (?='' OR kind=?) ORDER BY published_at DESC,slug LIMIT 25 OFFSET ?`).bind(kind, kind, offset).all();
-  return c.json({ items: results.slice(0, 24), next: results.length > 24 ? offset + 24 : null });
-});
+app.get('/api/public', async c => c.json(await listPublications(c.env.DB, new URL(c.req.url).searchParams)));
 app.get('/api/public/:slug', async c => {
   const record = await publicItem(c.env.DB, id.parse(c.req.param('slug')));
   if (!record) throw new InputError('공개 기록을 찾을 수 없습니다.', 404);
-  const { image_key, ...snapshot } = record;
-  return c.json({ ...snapshot, image: Boolean(image_key) });
+  if (record.visibility === 'unlisted') c.header('X-Robots-Tag', 'noindex, nofollow');
+  return c.json(serializeSnapshot(record, true));
 });
-app.get('/api/public/:slug/image', async c => {
-  const record = await publicItem(c.env.DB, id.parse(c.req.param('slug')));
-  const image = record?.image_key ? await c.env.FILES.get(record.image_key) : null;
+app.get('/api/public/:slug/image/:position?', async c => {
+  const position = z.coerce.number().int().min(0).max(19).parse(c.req.param('position') ?? '0');
+  const image = await publicImage(c.env, id.parse(c.req.param('slug')), position);
   if (!image) throw new InputError('공개 사진을 찾을 수 없습니다.', 404);
-  return new Response(image.body, { headers: { 'Content-Type': 'image/png', 'Cache-Control': noCache } });
+  return new Response(image.body, { headers: { 'Content-Type': 'image/png', 'Cache-Control': noCache, 'X-Robots-Tag': 'noindex' } });
 });
 app.get('/api/owner/backup', async c => {
   try {
@@ -320,7 +280,7 @@ app.get('*', async c => {
     .on('head', { element: element => {
       const escape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
       element.append(`<meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(snapshot.body.slice(0, 150))}">`, { html: true });
-      if (snapshot.image_key) element.append(`<meta property="og:image" content="${escape(url.origin + '/api/public/' + snapshot.slug + '/image')}">`, { html: true });
+      if (snapshot.image_key || snapshot.image_count) element.append(`<meta property="og:image" content="${escape(url.origin + '/api/public/' + snapshot.slug + '/image')}">`, { html: true });
       if (snapshot.visibility === 'unlisted') element.append('<meta name="robots" content="noindex, nofollow">', { html: true });
     } }).transform(entry);
 });
