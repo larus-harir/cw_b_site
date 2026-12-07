@@ -12,6 +12,7 @@ if grep -qx 'created=true' "$GITHUB_OUTPUT"; then
     --command "SELECT (SELECT count(*) FROM records WHERE kind='goal' AND year=2027) AS goals, (SELECT count(*) FROM study_projects WHERE goal_id IS NOT NULL) AS studies, (SELECT public_enabled FROM settings) AS public_enabled" |
     node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs"; const [query] = JSON.parse(readFileSync(0, "utf8")); assert.deepEqual(query.results[0], {goals: 14, studies: 3, public_enabled: 0}); console.log("2027년 초기 목표 및 공개 기본값 검증 완료");'
 fi
+node scripts/provision-r2.mjs
 bucket="$(node --input-type=module -e 'import {readFileSync} from "node:fs"; process.stdout.write(JSON.parse(readFileSync("wrangler.production.json")).r2_buckets[0].bucket_name);')"
 smoke_object="$bucket/_cw_deploy_check/$(node -p 'crypto.randomUUID()')"
 printf 'cw_b_site storage check\n' > "$scratch/object"
