@@ -259,6 +259,10 @@ app.get('/api/owner/backup', async c => {
     throw error;
   }
 });
+app.post('/api/owner/backup/database', bounded(1000), async c => {
+  if (!await dailyBackup(c.env)) throw new InputError('DB 백업을 생성하거나 검증하지 못했습니다.', 503);
+  return c.json({ ok: true });
+});
 app.post('/api/owner/restore', bounded(19 * 1024 * 1024), async c => {
   const confirm = c.req.header('X-Restore-Confirm') === 'restore-empty';
   try { return c.json(await restoreBundle(c.env, new Uint8Array(await c.req.arrayBuffer()), confirm)); }

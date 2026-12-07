@@ -13,6 +13,18 @@ if grep -qx 'created=true' "$GITHUB_OUTPUT"; then
     node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs"; const [query] = JSON.parse(readFileSync(0, "utf8")); assert.deepEqual(query.results[0], {goals: 14, studies: 3, public_enabled: 0}); console.log("2027년 초기 목표 및 공개 기본값 검증 완료");'
 fi
 npx wrangler deploy --config wrangler.production.json --secrets-file "$CW_WORKER_SECRETS_FILE"
+bucket="$(node --input-type=module -e 'import {readFileSync} from "node:fs"; process.stdout.write(JSON.parse(readFileSync("wrangler.production.json")).r2_buckets[0].bucket_name);')"
+smoke_object="$bucket/_cw_deploy_check/$(node -p 'crypto.randomUUID()')"
+printf 'cw_b_site storage check\n' > "$scratch/object"
+npx wrangler r2 object put "$smoke_object" --config wrangler.production.json --remote --file "$scratch/object" \
+  --content-type text/plain
+object_status=0
+npx wrangler r2 object get "$smoke_object" --config wrangler.production.json --remote --file "$scratch/received" || object_status=$?
+if [ "$object_status" = 0 ]; then cmp "$scratch/object" "$scratch/received" || object_status=$?; fi
+npx wrangler r2 object delete "$smoke_object" --config wrangler.production.json --remote
+test "$object_status" = 0
+echo '운영 R2 임시 객체 쓰기, 읽기 및 제거 검증 완료'
+
 if [[ "$GITHUB_OUTPUT" == "$scratch/provision-results" ]]; then
   CW_HOST="$(sed -n 's/^host=//p' "$GITHUB_OUTPUT")" CW_AUTH_MODE="$(sed -n 's/^auth=//p' "$GITHUB_OUTPUT")" node scripts/smoke-production.mjs
 fi

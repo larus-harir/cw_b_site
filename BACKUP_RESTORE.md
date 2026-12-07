@@ -7,7 +7,7 @@
 3. Worker Cron은 매일 03:20 KST에 관계형 DB의 JSON 스냅샷을 `backups/daily/`에 씁니다. 체크섬과 저장된 객체를 확인한 뒤에 성공을 기록합니다. 운영 배포는 이 접두사에만 30일 만료 규칙을 추가합니다. 첨부 원본은 주간 전체 백업 또는 별도 전체 백업에서 복원합니다. D1 응답·Worker CPU·메모리 제한을 넘는 데이터에서는 일일 작업이 실패를 기록할 수 있습니다. 개인 데이터가 커지면 Time Travel과 별도의 네이티브 D1 내보내기를 함께 사용하고 성공 시간을 모니터링합니다.
 4. 주간 작업은 일관된 네이티브 D1 스냅샷을 만든 뒤 허용 목록에 속한 앱 테이블을 내보냅니다. 파일은 인증된 API에서 개별 스트리밍하고 원본 SHA-256을 DB와 비교합니다. 복원 프로그램으로 관계와 파일 목록을 점검한 뒤 tar를 age로 암호화해 외부 S3로 바로 스트리밍합니다. 다시 다운로드한 암호문과 SHA-256이 같을 때만 `.sha256` 확인 파일을 올리고 성공을 기록합니다.
 
-Settings는 채널별 마지막 성공과 실패를 한국 시간으로 표시합니다. 외부 스케줄이 비활성화되거나 토큰이 만료되면 사이트까지 결과가 전달되지 않을 수 있습니다. GitHub Actions 상태와 마지막 성공 시간을 함께 확인합니다. 공개 저장소에서 장기간 활동이 없으면 GitHub가 스케줄을 비활성화할 수 있습니다. [GitHub 스케줄](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) · [D1 내보내기](https://developers.cloudflare.com/d1/best-practices/import-export-data/)
+Settings는 채널별 마지막 성공과 실패를 한국 시간으로 표시합니다. **DB 백업 실행**을 누르면 예약 작업과 같은 생성·저장 검증을 즉시 실행합니다. 외부 스케줄이 비활성화되거나 토큰이 만료되면 사이트까지 결과가 전달되지 않을 수 있습니다. GitHub Actions 상태와 마지막 성공 시간을 함께 확인합니다. 공개 저장소에서 장기간 활동이 없으면 GitHub가 스케줄을 비활성화할 수 있습니다. [GitHub 스케줄](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) · [D1 내보내기](https://developers.cloudflare.com/d1/best-practices/import-export-data/)
 
 ## 주간 외부 백업 연결
 

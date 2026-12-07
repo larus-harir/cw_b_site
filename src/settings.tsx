@@ -105,6 +105,10 @@ export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () =
         const response = await fetchChecked(owner + '/backup');
         download(await response.blob(), 'cw_b_site-backup.zip'); backups.refresh(); setStatus('백업 파일을 생성했습니다.');
       })}><Download size={16} />전체 내보내기</button>
+        <button disabled={busy} onClick={() => void run(async () => {
+          try { await request(owner + '/backup/database', json('POST', {})); setStatus('운영 DB 백업과 저장 확인을 완료했습니다.'); }
+          finally { backups.refresh(); }
+        })}>DB 백업 실행</button>
         <label className="button secondary file-input"><Upload size={16} />복원 파일 선택<input type="file" accept=".zip,application/zip" onChange={event => {
           setBackupFile(event.target.files?.[0]); setRestore(undefined); setConfirmText('');
         }} /></label></div>

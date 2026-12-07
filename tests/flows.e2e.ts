@@ -164,6 +164,9 @@ test('multi-photo, ordered album, checked ZIP, split backup and fresh D1/R2 rest
   expect(publishedPhoto.ok(), await publishedPhoto.text()).toBeTruthy();
   const slug = (await publishedPhoto.json()).publication.slug;
   expect((await api.get('/api/public/' + slug + '/image')).headers()['content-type']).toBe('image/png');
+  expect((await api.post(owner + '/backup/database', { headers: originHeaders, data: {} })).ok()).toBe(true);
+  const events = await (await api.get(owner + '/backup-status')).json();
+  expect(events).toContainEqual(expect.objectContaining({ channel: 'daily', status: 'success' }));
   const archive = await api.get(owner + '/backup');
   expect(archive.ok(), await archive.text()).toBeTruthy();
   const bytes = await archive.body();

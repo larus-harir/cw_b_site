@@ -194,7 +194,7 @@ export async function restoreBundle(env: Env, bytes: Uint8Array<ArrayBuffer>, co
 }
 
 export async function dailyBackup(env: Env) {
-  const key = 'backups/daily/' + created().slice(0, 10) + '.json';
+  const key = 'backups/daily/' + created().replaceAll(':','-') + '.json';
   try {
     const data = JSON.stringify(await snapshot(env.DB));
     const sha256 = await digest(strToU8(data));
@@ -205,8 +205,10 @@ export async function dailyBackup(env: Env) {
       throw new Error('Daily backup verification failed');
     }
     await backupLog(env.DB, 'daily', 'success', 'DB 백업을 저장했습니다.');
+    return true;
   } catch {
     await backupLog(env.DB, 'daily', 'failure', 'DB 백업을 생성하거나 저장하지 못했습니다.');
+    return false;
   }
 }
 
