@@ -263,6 +263,12 @@ test('all workspace entries remain usable at 320px in dark mode', async ({ page 
     await page.goto('/app/' + path);
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.evaluate(() => document.fonts.ready);
+    if (path === 'photography') {
+      await expect(page.getByRole('searchbox', { name: '장비 필터' })).toBeVisible();
+      const bounds = await page.getByRole('searchbox', { name: '장비 필터' }).boundingBox();
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320);
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBe(320);
   }
 });
