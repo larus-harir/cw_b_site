@@ -13,7 +13,7 @@
     "db:migrate": "wrangler d1 migrations apply DB --local",
     "db:seed": "node scripts/seed.mjs",
     "test:e2e": "playwright test",
-    "deploy": "npm run build && node scripts/production-config.mjs && wrangler deploy --config wrangler.production.json",
+    "deploy": "npm run build && bash scripts/deploy-production.sh",
     "test:all": "npm run build && npm test && npm run test:e2e",
     "backup": "node scripts/export.mjs",
     "restore": "python3 scripts/restore-local.py",
