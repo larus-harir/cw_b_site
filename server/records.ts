@@ -85,9 +85,10 @@ export async function listRecords(db: D1Database, query: URLSearchParams) {
     const relations = kindList.flatMap(kind => {
       const { table, fields } = catalog[kind];
       return fields.filter(field => field.type === 'relation').map(field =>
-        `SELECT record_id FROM ${table} WHERE ${field.key} = ?`);
+        `r.id IN (SELECT record_id FROM ${table} WHERE ${field.key} = ?)`);
     });
-    where.push(`r.id IN (${relations.join(' UNION ALL ')} UNION ALL SELECT source_id FROM record_links WHERE target_id = ?)`);
+    // D1 limits the number of terms in a compound SELECT. Each relation uses its own indexed lookup.
+    where.push(`(${relations.join(' OR ')} OR r.id IN (SELECT source_id FROM record_links WHERE target_id = ?))`);
     args.push(...relations.map(() => parent), parent);
   }
   for (const [name, op] of [['from', '>='], ['to', '<=']]) {

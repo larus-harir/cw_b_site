@@ -103,14 +103,12 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
       if (currentStorage.key && currentStorage.key !== nextKey) clearDraft(currentStorage.key, currentStorage.raw);
       draftStorage.current = { key: nextKey, raw, protected: true };
       if (!appOwnsKey) {
-        const path = savedId ? editUrl(savedId) + '?draft=' + nextToken : newUrl(current.current.kind, { draft: nextToken! });
+        const path = savedId ? editUrl(savedId) + '?draft=' + nextToken : newUrl(current.current.kind, { draft: nextToken ?? undefined });
         window.history.replaceState(window.history.state, '', path);
       }
-      return true;
     } catch {
       draftStorage.current.protected = false;
       setError('이 브라우저에서 임시 초안을 저장할 수 없습니다. 화면을 닫기 전에 저장해 주세요.');
-      return false;
     }
   }
 

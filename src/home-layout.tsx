@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { homeSections } from '../shared/catalog';
 import type { Section } from '../shared/types';
 import { json, message, owner, request } from './client';
@@ -38,6 +38,7 @@ export function HomeLayoutFields({ sections, onChange }: { sections: Section[]; 
 
 export function DashboardLayout({ sections, onSave }: { sections: Section[]; onSave: (sections: Section[]) => void }) {
   const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useState(sections);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -48,12 +49,16 @@ export function DashboardLayout({ sections, onSave }: { sections: Section[]; onS
     try {
       await request(owner + '/settings/home', json('PUT', { sections: draft }));
       onSave(draft); setOpen(false); setSaved(true);
+      requestAnimationFrame(() => {
+        toggle.current?.focus({ preventScroll: true });
+        window.scrollTo(0, 0);
+      });
     } catch (cause) { setError(message(cause)); }
     finally { setBusy(false); }
   }
 
   return <section className="dashboard-layout" aria-label="홈 배치">
-    <button className="plain" aria-expanded={open} onClick={() => {
+    <button ref={toggle} className="plain" aria-expanded={open} onClick={() => {
       setOpen(!open);
       setDraft(sections);
       setSaved(false);
