@@ -1,0 +1,55 @@
+name: Encrypted external backup
+on:
+  schedule:
+    - cron: '10 19 * * 0'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: cw-external-backup
+jobs:
+  backup:
+    if: vars.CW_EXTERNAL_BACKUP_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    env:
+      CW_HOST: ${{ vars.CW_HOST }}
+      CW_BACKUP_TOKEN: ${{ secrets.CW_BACKUP_TOKEN }}
+      CW_AGE_RECIPIENT: ${{ vars.CW_AGE_RECIPIENT }}
+      CW_S3_ENDPOINT: ${{ vars.CW_S3_ENDPOINT }}
+      CW_S3_PREFIX: ${{ vars.CW_S3_PREFIX }}
+      AWS_DEFAULT_REGION: ${{ vars.CW_S3_REGION }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.CW_S3_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.CW_S3_SECRET_ACCESS_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: sudo apt-get update && sudo apt-get install -y age
+      - name: Verify, encrypt and upload
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          object="$(date -u '+%Y-%m-%dT%H%M%SZ').tar.age"
+          node scripts/export.mjs "https://$CW_HOST" "$scratch/cw_b_site_backup"
+          python3 scripts/restore-local.py "$scratch/cw_b_site_backup" --verify-only
+          tar -C "$scratch" -cf - cw_b_site_backup | age -r "$CW_AGE_RECIPIENT" -o "$scratch/$object"
+          destination="${CW_S3_PREFIX%/}/$object"
+          aws --endpoint-url "$CW_S3_ENDPOINT" s3 cp "$scratch/$object" "$destination" --only-show-errors
+          expected="$(sha256sum "$scratch/$object" | cut -d ' ' -f1)"
+          actual="$(aws --endpoint-url "$CW_S3_ENDPOINT" s3 cp "$destination" - --only-show-errors | sha256sum | cut -d ' ' -f1)"
+          test "$expected" = "$actual"
+      - name: Report verified outcome
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          status=failure
+          if [ "$JOB_STATUS" = success ]; then status=success; fi
+          curl --fail --silent --show-error --request POST "https://$CW_HOST/api/backup/status" \
+            --header "Authorization: Bearer $CW_BACKUP_TOKEN" --header 'Content-Type: application/json' \
+            --data "{\"status\":\"$status\"}"

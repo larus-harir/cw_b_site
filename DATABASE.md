@@ -1,0 +1,34 @@
+# 데이터베이스
+
+SQL 마이그레이션이 스키마의 기준입니다. `0001_records.sql`에서 테이블과 인덱스를 생성하고 `0002_initial_data.sql`에서 최초 데이터만 등록합니다.
+
+```mermaid
+erDiagram
+  YEARS ||--o{ RECORDS : "연결"
+  CATEGORIES ||--o{ RECORDS : "분류"
+  RECORDS ||--o| GOALS : "유형 상세"
+  RECORDS ||--o| STUDY_PROJECTS : "유형 상세"
+  RECORDS ||--o| MEDIA_ITEMS : "유형 상세"
+  RECORDS ||--o| MEDIA_REVIEWS : "유형 상세"
+  RECORDS ||--o| PHOTOS : "유형 상세"
+  RECORDS ||--o{ RECORD_VERSIONS : "이전 상태"
+  RECORDS ||--o{ RECORD_TAGS : "태그 연결"
+  TAGS ||--o{ RECORD_TAGS : "사용"
+  RECORDS ||--o{ RECORD_LINKS : "관련 기록"
+  RECORDS ||--o{ RECORD_ASSETS : "첨부"
+  ASSETS ||--o{ RECORD_ASSETS : "객체"
+  RECORDS ||--o{ ALBUM_ITEMS : "정렬된 사진"
+  RECORDS ||--o| PUBLICATIONS : "공개 스냅샷"
+```
+
+`records`는 제목, Markdown 원문, 연도, 활동일, 작성·수정 시간, 고정 및 즐겨찾기, 버전, 삭제 시간을 관리합니다. 소유권은 환경당 Access 소유자 1명입니다. 시간은 UTC ISO로 저장하고 활동일은 날짜만 저장합니다. 화면은 Asia/Seoul 기준입니다.
+
+`writings`, `study_projects`, `study_notes`, `study_sources`, `media_items`, `media_reviews`, `photos`, `photo_albums`, `goals`, `goal_logs`, `trackers`, `tracker_entries`, `scripture_progress`, `personal_projects`, `spaces`, `space_entries`는 유형별 속성을 보관합니다. 작품과 감상 기록은 1:N입니다. 목표 이월은 새 기록을 만들고 원본을 연결합니다. `settings`는 홈 순서와 공개 활성화를, `backup_logs`는 실제 백업 실행 결과를 보관합니다. `write_guard`는 충돌 시 배치를 롤백하는 제약 조건용 테이블입니다.
+
+- 레코드 생성·수정, 연관 관계 동기화, 이전 버전 보관은 D1 트랜잭션에서 진행됩니다. 기대 버전이 다르면 HTTP 409입니다.
+- 휴지통에 둔 기록은 기본 목록에서 제외되고 공개본이 철회됩니다. 영구 삭제는 연결을 제거하며 남은 관련 기록 자체는 보존합니다. 유형 상세의 nullable 참조는 해제됩니다. 이전 버전은 최대 100개까지 화면에서 볼 수 있습니다.
+- 한국어 부분문자열 검색은 SQLite `instr`를 사용합니다. 유형, 연도 및 태그 조회에는 인덱스가 있습니다. 결과를 페이지 단위로 반환합니다. 본문이 크게 증가하면 이전 데이터 호환을 유지한 채 별도의 검색 인덱스를 추가할 수 있습니다.
+- 파일 바이너리는 R2의 `private/<UUID>`, `thumb/<UUID>`, `published/<UUID>`에, 원본 식별 정보와 무결성은 `assets`에 저장됩니다. `record_assets`와 수정 이력에서 쓰지 않는 30일 이상 지난 원본은 예약 작업에서 정리할 수 있습니다.
+- `publications`는 원본 ID와 별개인 공유 UUID, 제목, 본문, 공개 상태, 공개 이미지의 키를 가집니다. 공개 API는 공개용 열만 반환합니다.
+
+신규 마이그레이션 전 백업을 검증하고, 배포 전 별도 환경에서 적용을 검증합니다. 데이터 마이그레이션이 변경되면 내보내기와 가져오기 호환성을 함께 검토합니다.
