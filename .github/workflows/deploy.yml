@@ -6,6 +6,10 @@ on:
         description: Prepare D1 and R2 without deploying the Worker
         type: boolean
         default: false
+      verify_backup:
+        description: Verify a real production D1 backup in R2
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency: cw-production
@@ -48,3 +52,9 @@ jobs:
           CW_HOST: ${{ steps.provision.outputs.host }}
           CW_AUTH_MODE: ${{ steps.provision.outputs.auth }}
         run: node scripts/smoke-production.mjs
+      - name: Verify production D1 backup in R2
+        if: inputs.prepare_only == false && inputs.verify_backup == true
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: bash scripts/verify-production-backup.sh

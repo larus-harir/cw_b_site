@@ -22,7 +22,7 @@ npx playwright install chromium
 npm run test:all
 ```
 
-Playwright는 별도의 임시 D1/R2 환경 네 개를 만듭니다. 이미 설치된 Linux Chromium은 로컬에서 자동 사용합니다. 개발 D1/R2 상태는 `.wrangler/state`에 유지됩니다.
+Playwright는 별도의 임시 D1/R2 환경 다섯 개를 만듭니다. 이미 설치된 Linux Chromium은 로컬에서 자동 사용합니다. 개발 D1/R2 상태는 `.wrangler/state`에 유지됩니다.
 
 | 작업 | 명령 |
 | --- | --- |

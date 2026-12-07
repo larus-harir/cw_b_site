@@ -9,9 +9,14 @@ const cli = 'node_modules/wrangler/bin/wrangler.js';
 const env = { ...process.env, CI: '1', XDG_CONFIG_HOME: join(state, 'config'), XDG_CACHE_HOME: join(state, 'cache'),
   WRANGLER_SEND_METRICS: 'false' };
 const db = ['d1', 'execute', 'DB', '--local', '--persist-to', state];
-for (const migration of role === 'restore' ? ['0001_records', '0003_passkeys', '0004_publication_cleanup'] : ['0001_records', '0002_initial_data', '0003_passkeys', '0004_publication_cleanup']) {
+for (const migration of role === 'restore' ? ['0001_records', '0003_passkeys', '0004_publication_cleanup', '0005_r2_usage'] : ['0001_records', '0002_initial_data', '0003_passkeys', '0004_publication_cleanup', '0005_r2_usage']) {
   const applied = spawnSync(process.execPath, [cli, ...db, '--file', 'migrations/' + migration + '.sql'], { env, stdio: 'inherit' });
   if (applied.status !== 0) { rmSync(state, { recursive: true }); process.exit(applied.status ?? 1); }
+}
+if (role === 'quota') {
+  const command = "UPDATE r2_usage SET bytes=8999999960,objects=10,measured_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE singleton=1";
+  const seeded = spawnSync(process.execPath, [cli, ...db, '--command', command], { env, stdio: 'inherit' });
+  if (seeded.status !== 0) { rmSync(state, { recursive: true }); process.exit(seeded.status ?? 1); }
 }
 const auth = role === 'passkey'
   ? ['--var','AUTH_MODE:passkey','--var',`SITE_ORIGIN:http://localhost:${port}`,'--var','PASSKEY_SETUP_CODE:' + 'a'.repeat(64)]

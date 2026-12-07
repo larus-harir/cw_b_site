@@ -5,25 +5,34 @@ const host = process.env.CW_HOST;
 const auth = process.env.CW_AUTH_MODE || 'passkey';
 if (!/^[a-z0-9.-]+$/.test(host ?? '')) throw new Error('운영 주소가 없습니다.');
 const base = 'https://' + host;
-const request = path => fetch(base + path, { redirect: 'manual', signal: AbortSignal.timeout(15_000) });
+const request = (path, method = 'GET') => fetch(base + path, { method, redirect: 'manual', signal: AbortSignal.timeout(15_000) });
 let ready;
+let home;
 for (let attempt = 0; attempt < 12; attempt++) {
   try {
-    ready = await request('/api/public');
-    if (ready.ok) break;
+    [ready, home] = await Promise.all([request('/api/public'), request('/')]);
+    if (ready.ok && home.ok) break;
   } catch { /* Custom hostname provisioning and deployments may take time. */ }
   await setTimeout(5000);
 }
 assert.equal(ready?.status, 200, '공개 API가 응답하지 않습니다.');
 assert.ok(Array.isArray((await ready.json()).items), '공개 API가 예상한 형식을 반환하지 않았습니다.');
-for (const path of ['/app', '/api/owner/bootstrap', '/api/owner/files/00000000-0000-4000-8000-000000000000']) {
+assert.equal(home?.status, 200, '공개 홈페이지에서 로그인을 요청합니다.');
+assert.match(await home.text(), /<title>cw_b_site<\/title>/);
+assert.equal((await request('/api/public', 'POST')).status, 404, '공개 API에서 쓰기 요청을 처리합니다.');
+for (const path of ['/app', '/api/owner/storage', '/api/owner/bootstrap', '/api/owner/files/00000000-0000-4000-8000-000000000000']) {
   const response = await request(path);
   assert.ok([302,401,403].includes(response.status), path + ': 익명 접근이 차단되지 않았습니다.');
 }
 assert.equal((await request('/api/backup/index')).status, 401, '백업 API가 인증을 요구하지 않습니다.');
 if (auth === 'passkey') {
+  const workspace = await request('/app');
+  assert.equal(workspace.status, 302);
+  assert.equal(new URL(workspace.headers.get('location'), base).pathname, '/login');
+  const login = await request('/login');
+  assert.equal(login.status, 200);
   const state = await request('/api/passkey/state');
   assert.equal(state.status, 200, '패스키 설정, Worker 시크릿 또는 D1 마이그레이션을 확인해 주세요.');
   assert.equal(typeof (await state.json()).enrolled, 'boolean');
 }
-console.log('공개 API, 익명 개인 HTML/API/첨부 차단, 백업 인증을 확인했습니다.');
+console.log('공개 홈페이지와 읽기 전용 API, 패스키 화면, 익명 작업실·첨부·백업 차단을 확인했습니다.');

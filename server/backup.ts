@@ -1,3 +1,4 @@
+import { withStorageWrite } from './storage';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { z } from 'zod';
 import { catalog } from '../shared/catalog';
@@ -140,17 +141,20 @@ export async function restoreBundle(env: Env, bytes: Uint8Array<ArrayBuffer>, co
   const occupied = await env.DB.prepare("SELECT EXISTS(SELECT 1 FROM records) OR EXISTS(SELECT 1 FROM assets) AS occupied").first<number>('occupied');
   if (occupied) throw new InputError('기록 또는 파일이 있는 환경에는 가져올 수 없습니다. 별도 복원 환경을 사용해 주세요.', 409);
   const before = await backupBundle(env, true);
-  await env.FILES.put('backups/pre-restore-' + crypto.randomUUID() + '.zip', before);
+  await withStorageWrite(env, before.byteLength, 1, false, () => env.FILES.put('backups/pre-restore-' + crypto.randomUUID() + '.zip', before));
   const written: string[] = [];
   let committing = false;
   try {
-    for (const key of bundle.paths) {
-      const content = bundle.files['assets/' + key];
-      const put = await env.FILES.put(key, content, { onlyIf: { etagDoesNotMatch: '*' },
-        httpMetadata: { contentType: fileMime(content) ?? 'application/octet-stream' } });
-      if (!put) throw new InputError('복원할 객체 키가 이미 존재합니다.', 409);
-      written.push(key);
-    }
+    const restoredBytes = bundle.paths.reduce((sum, key) => sum + bundle.files['assets/' + key].byteLength, 0);
+    await withStorageWrite(env, restoredBytes, bundle.paths.length, false, async () => {
+      for (const key of bundle.paths) {
+        const content = bundle.files['assets/' + key];
+        const put = await env.FILES.put(key, content, { onlyIf: { etagDoesNotMatch: '*' },
+          httpMetadata: { contentType: fileMime(content) ?? 'application/octet-stream' } });
+        if (!put) throw new InputError('복원할 객체 키가 이미 존재합니다.', 409);
+        written.push(key);
+      }
+    });
     const statements = [
       env.DB.prepare(`INSERT INTO write_guard VALUES (CASE WHEN NOT EXISTS(SELECT 1 FROM records)
         AND NOT EXISTS(SELECT 1 FROM assets) THEN 1 ELSE 0 END)`),
@@ -179,7 +183,8 @@ export async function restoreBundle(env: Env, bytes: Uint8Array<ArrayBuffer>, co
       env.DB.prepare(`INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0001_records.sql'),('0002_initial_data.sql')`),
       env.DB.prepare(`INSERT OR IGNORE INTO d1_migrations(name)
         SELECT '0003_passkeys.sql' WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE name='owner_passkeys')
-        UNION ALL SELECT '0004_publication_cleanup.sql' WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE name='publication_cleanup')`),
+        UNION ALL SELECT '0004_publication_cleanup.sql' WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE name='publication_cleanup')
+        UNION ALL SELECT '0005_r2_usage.sql' WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE name='r2_usage')`),
     );
     statements.push(env.DB.prepare('INSERT INTO backup_logs VALUES (?,?,?,?,?)')
       .bind(crypto.randomUUID(), 'restore', 'success', '분리된 환경에 백업을 복원했습니다.', created()));
@@ -197,9 +202,11 @@ export async function dailyBackup(env: Env) {
   const key = 'backups/daily/' + created().replaceAll(':','-') + '.json';
   try {
     const data = JSON.stringify(await snapshot(env.DB));
-    const sha256 = await digest(strToU8(data));
-    const object = await env.FILES.put(key, data, { sha256, httpMetadata: { contentType: 'application/json' },
-      customMetadata: { sha256, format: 'cw_b_site', version: '1' } });
+    const bytes = strToU8(data);
+    const sha256 = await digest(bytes);
+    const object = await withStorageWrite(env, bytes.byteLength, 1, false,
+      () => env.FILES.put(key, data, { sha256, httpMetadata: { contentType: 'application/json' },
+        customMetadata: { sha256, format: 'cw_b_site', version: '1' } }));
     const stored = await env.FILES.head(key);
     if (!stored || stored.version !== object.version || stored.customMetadata?.sha256 !== sha256) {
       throw new Error('Daily backup verification failed');

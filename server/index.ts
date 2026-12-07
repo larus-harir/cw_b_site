@@ -1,3 +1,4 @@
+import { imageCapacity, measureStorage, storageWarning, withStorageWrite } from './storage';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { authenticationOptions, logoutPasskey, passkeyState, registerPasskey, registrationOptions, verifyPasskey } from './passkeys';
 import { Hono, type Context } from 'hono';
@@ -7,7 +8,7 @@ import { catalog, homeSections, spaces } from '../shared/catalog';
 import type { RecordInput } from '../shared/types';
 import { backupAuthorized, isOwner, sameOrigin, type Env } from './auth';
 import { backupBundle, backupLog, backupObject, dailyBackup, exportIndex, restoreBundle } from './backup';
-import { assetResponse, collectUnattached, originalLimit, publicImageLimit, stripPng, thumbnailLimit, upload } from './files';
+import { assetResponse, originalLimit, publicImageLimit, stripPng, thumbnailLimit, upload } from './files';
 import { bootstrap, changed, getRecord, listRecords, publicItem, runGuarded, saveRecord, setDeleted } from './records';
 import { id, InputError, revision, tag, validateRecord, visibility, year } from './validation';
 
@@ -173,8 +174,9 @@ app.get('/api/owner/trends', async c => {
   return c.json(results.map(row => ({ ...row, points: JSON.parse(row.points).reverse() })).filter(row => row.points.length));
 });
 app.get('/api/owner/storage', async c => {
-  const row = await c.env.DB.prepare('SELECT count(*) AS files,coalesce(sum(size),0) AS bytes FROM assets WHERE gc_at IS NULL').first();
-  return c.json(row);
+  const row = await measureStorage(c.env, c.req.query('refresh') === '1');
+  return c.json({ files: row.objects, bytes: row.bytes, measuredAt: row.measured_at,
+    warningBytes: storageWarning, limitBytes: imageCapacity });
 });
 
 function publicText(text: string) {
@@ -200,8 +202,10 @@ app.post('/api/owner/records/:id/publication', bounded(publicImageLimit + 32_768
   try {
     if (file instanceof File) {
       const bytes = stripPng(new Uint8Array(await file.arrayBuffer()));
-      imageKey = 'published/' + crypto.randomUUID();
-      await c.env.FILES.put(imageKey, bytes, { httpMetadata: { contentType: 'image/png' } });
+      const key = 'published/' + crypto.randomUUID();
+      await withStorageWrite(c.env, bytes.byteLength, 1, true,
+        () => c.env.FILES.put(key, bytes, { httpMetadata: { contentType: 'image/png' } }));
+      imageKey = key;
     }
     writingSnapshot = true;
     await runGuarded(c.env.DB, [
@@ -298,9 +302,9 @@ app.get('/login', async c => {
 app.get('*', async c => {
   const url = new URL(c.req.url);
   if (url.pathname.startsWith('/assets/') || url.pathname === '/forest.webp') return c.env.WEB.fetch(c.req.raw);
-  const publicRoute = url.pathname === '/public' || /^\/public\/[\da-f-]{36}$/i.test(url.pathname);
+  const publicRoute = url.pathname === '/' || url.pathname === '/public' || /^\/public\/[\da-f-]{36}$/i.test(url.pathname);
   if (!publicRoute && !(await isOwner(c.req.raw, c.env))) {
-    if (c.env.AUTH_MODE === 'passkey' && (url.pathname === '/' || url.pathname === '/app' || url.pathname.startsWith('/app/'))) {
+    if (c.env.AUTH_MODE === 'passkey' && (url.pathname === '/app' || url.pathname.startsWith('/app/'))) {
       return c.redirect('/login?next=' + encodeURIComponent(url.pathname + url.search));
     }
     return c.html('<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>cw_b_site</title><main><h1>cw_b_site</h1><p>이 공간에 들어가려면 소유자 인증이 필요합니다.</p><a href="/public">공개 기록</a></main></html>', 401);
@@ -338,6 +342,6 @@ export default {
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
   scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil((async () => { await dailyBackup(env); await collectUnattached(env); })());
+    ctx.waitUntil(dailyBackup(env));
   },
 };

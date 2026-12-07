@@ -22,7 +22,13 @@ export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () =
   const [restore, setRestore] = useState<{ createdAt: string; records: number; files: number }>();
   const [confirmText, setConfirmText] = useState('');
   const [busy, setBusy] = useState(false);
-  const storage = useLoad<{ files: number; bytes: number }>(owner + '/storage');
+  const [storageCheck, setStorageCheck] = useState(0);
+  const storage = useLoad<{ files: number; bytes: number; measuredAt: string | null; warningBytes: number; limitBytes: number }>(
+    owner + '/storage' + (storageCheck ? '?refresh=1&check=' + storageCheck : ''));
+  const usage = storage.data;
+  const gigabytes = (bytes: number) => (bytes / 1_000_000_000).toLocaleString('ko-KR', {
+    maximumFractionDigits: bytes < 10_000_000 ? 6 : 2,
+  }) + 'GB';
   const backups = useLoad<{ id: string; channel: string; status: string; message: string; created_at: string }[]>(owner + '/backup-status');
   const ordered = [...settings.sections, ...homeSections.filter(section => !settings.sections.includes(section))];
 
@@ -100,7 +106,16 @@ export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () =
     </section>
     <section className="editor-panel"><h2>저장소 및 백업</h2>
       {storage.error && <Notice error>{storage.error}</Notice>}
-      <p className="muted">원본 파일 {storage.data?.files ?? '—'}개 · {storage.data ? (storage.data.bytes / 1024 / 1024).toFixed(2) + ' MiB' : '—'}</p>
+      <div className="field-line"><div>
+        <h3>R2 저장 용량</h3>
+        <p>{usage ? <><strong>{gigabytes(usage.bytes)}</strong> · 객체 {usage.files.toLocaleString('ko-KR')}개</>
+          : storage.loading ? '사용량을 확인하는 중입니다.' : '사용량을 표시할 수 없습니다.'}</p>
+      </div><button disabled={storage.loading} onClick={() => setStorageCheck(value => value + 1)}>사용량 다시 확인</button></div>
+      {usage && <><progress aria-label="R2 이미지 제한 기준 사용량" max={usage.limitBytes} value={Math.min(usage.bytes, usage.limitBytes)} />
+        <p className="muted">원본, 미리보기, 공개 이미지와 백업을 포함합니다. {gigabytes(usage.warningBytes)}부터 경고하고 {gigabytes(usage.limitBytes)}에서 새 이미지 업로드를 제한합니다.</p>
+        {usage.measuredAt && <p className="muted">마지막 버킷 확인 {backupTime.format(new Date(usage.measuredAt))}</p>}
+        {usage.bytes >= usage.limitBytes ? <Notice error>R2 사용량이 9GB에 도달했습니다. 새 이미지 저장이 제한됩니다.</Notice>
+          : usage.bytes >= usage.warningBytes && <Notice>R2 사용량이 8GB에 도달했습니다.</Notice>}</>}
       <div className="field-line"><button className="primary" disabled={busy} onClick={() => void run(async () => {
         const response = await fetchChecked(owner + '/backup');
         download(await response.blob(), 'cw_b_site-backup.zip'); backups.refresh(); setStatus('백업 파일을 생성했습니다.');

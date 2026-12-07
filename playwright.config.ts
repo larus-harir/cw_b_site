@@ -12,6 +12,7 @@ export default defineConfig({
     { command: 'node scripts/test-server.mjs primary 3310', url: origin + ':3310/public', timeout: 90_000 },
     { command: 'node scripts/test-server.mjs private 3311', url: origin + ':3311/public', timeout: 90_000 },
     { command: 'node scripts/test-server.mjs passkey 3313', url: origin + ':3313/public', timeout: 90_000 },
+    { command: 'node scripts/test-server.mjs quota 3314', url: origin + ':3314/public', timeout: 90_000 },
     { command: 'node scripts/test-server.mjs restore 3312', url: origin + ':3312/public', timeout: 90_000 },
   ],
 });

@@ -1,3 +1,4 @@
+import { withStorageWrite } from './storage';
 import type { Env } from './auth';
 import { InputError } from './validation';
 
@@ -38,18 +39,20 @@ export async function upload(env: Env, form: FormData) {
   const hash = await digest(bytes);
   const contentType: string = mime;
   const size = bytes.length;
+  const image = mime.startsWith('image/');
   const select = 'SELECT id,name,mime,size,thumbnail FROM assets WHERE digest=? AND gc_at IS NULL';
   type StoredAsset = { id: string; name: string; mime: string; size: number; thumbnail: number };
   async function reuse(existing: StoredAsset) {
     const original = await env.FILES.head(privateKey(existing.id));
     if (!original) {
       // The digest was verified against the incoming bytes. Re-create only a missing immutable object.
-      await env.FILES.put(privateKey(existing.id), bytes, { sha256: hash, onlyIf: { etagDoesNotMatch: '*' }, httpMetadata: { contentType } });
+      await withStorageWrite(env, size, 1, image, () => env.FILES.put(privateKey(existing.id), bytes, { sha256: hash, onlyIf: { etagDoesNotMatch: '*' }, httpMetadata: { contentType } }));
     } else if (original.size !== size) {
       throw new InputError('저장된 원본의 크기가 다릅니다. 백업에서 원본을 확인해 주세요.', 409);
     }
     if (existing.thumbnail && thumbnail && !await env.FILES.head(thumbKey(existing.id))) {
-      await env.FILES.put(thumbKey(existing.id), thumbnail, { onlyIf: { etagDoesNotMatch: '*' }, httpMetadata: { contentType: 'image/webp' } });
+      const preview = thumbnail;
+      await withStorageWrite(env, preview.byteLength, 1, true, () => env.FILES.put(thumbKey(existing.id), preview, { onlyIf: { etagDoesNotMatch: '*' }, httpMetadata: { contentType: 'image/webp' } }));
     }
     return { ...existing, thumbnail: Boolean(existing.thumbnail) };
   }
@@ -57,13 +60,15 @@ export async function upload(env: Env, form: FormData) {
   if (existing) return reuse(existing);
   const id = crypto.randomUUID();
   const name = file.name.replace(/[\x00-\x1F\x7F/\\]/g, '_').slice(0, 200) || '첨부파일';
-  try {
-    await env.FILES.put(privateKey(id), bytes, { sha256: hash, httpMetadata: { contentType } });
-    if (thumbnail) await env.FILES.put(thumbKey(id), thumbnail, { httpMetadata: { contentType: 'image/webp' } });
-  } catch (error) {
-    await env.FILES.delete([privateKey(id), thumbKey(id)]).catch(() => undefined);
-    throw error;
-  }
+  await withStorageWrite(env, size + (thumbnail?.byteLength ?? 0), thumbnail ? 2 : 1, image, async () => {
+    try {
+      await env.FILES.put(privateKey(id), bytes, { sha256: hash, httpMetadata: { contentType } });
+      if (thumbnail) await env.FILES.put(thumbKey(id), thumbnail, { httpMetadata: { contentType: 'image/webp' } });
+    } catch (error) {
+      await env.FILES.delete([privateKey(id), thumbKey(id)]).catch(() => undefined);
+      throw error;
+    }
+  });
   // Once the DB request has been sent, its response could be lost after commit.
   // Retain the objects unless D1 explicitly reports that this ID was not inserted.
   const result = await env.DB.prepare('INSERT OR IGNORE INTO assets(id,name,mime,size,digest,thumbnail,created_at) VALUES (?,?,?,?,?,?,?)')
@@ -118,27 +123,4 @@ export async function assetResponse(env: Env, id: string, thumbnail: boolean) {
     headers.set('Content-Security-Policy', "sandbox; default-src 'none'");
   }
   return new Response(object.body, { headers });
-}
-
-export async function collectUnattached(env: Env) {
-  const cutoff = new Date(Date.now() - 30 * 86400_000).toISOString();
-  const now = new Date().toISOString();
-  const { results } = await env.DB.prepare(`UPDATE assets SET gc_at=?
-    WHERE id IN (SELECT a.id FROM assets a WHERE a.created_at<? AND NOT EXISTS(SELECT 1 FROM record_assets ra WHERE ra.asset_id=a.id)
-      AND NOT EXISTS(SELECT 1 FROM record_versions rv JOIN json_each(rv.snapshot,'$.files') j ON j.value=a.id) LIMIT 40)
-    RETURNING id`).bind(now, cutoff).all<{ id: string }>();
-  if (results.length) {
-    await env.FILES.delete(results.flatMap(({ id }) => [privateKey(id), thumbKey(id)]));
-    await env.DB.prepare('DELETE FROM assets WHERE gc_at IS NOT NULL AND id IN (SELECT value FROM json_each(?))')
-      .bind(JSON.stringify(results.map(({ id }) => id))).run();
-  }
-  const { results: expired } = await env.DB.prepare(`SELECT image_key FROM publication_cleanup q WHERE queued_at < ?
-    AND NOT EXISTS (SELECT 1 FROM publications p WHERE p.image_key = q.image_key)
-    ORDER BY queued_at LIMIT 100`).bind(cutoff).all<{ image_key: string }>();
-  const keys = expired.map(item => item.image_key).filter(key => /^published\/[\da-f-]{36}$/i.test(key));
-  if (keys.length) {
-    await env.FILES.delete(keys);
-    await env.DB.prepare('DELETE FROM publication_cleanup WHERE image_key IN (SELECT value FROM json_each(?))')
-      .bind(JSON.stringify(keys)).run();
-  }
 }

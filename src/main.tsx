@@ -98,4 +98,4 @@ function Workspace() {
   </div>;
 }
 const container = document.getElementById('root');
-if (container) createRoot(container).render(path[0] === 'public' ? <PublicSite slug={path[1]} /> : path[0] === 'login' ? <Suspense fallback={<Notice>로그인을 준비하는 중…</Notice>}><LoginPage /></Suspense> : <Workspace />);
+if (container) createRoot(container).render((!path.length || path[0] === 'public') ? <PublicSite slug={path[1]} /> : path[0] === 'login' ? <Suspense fallback={<Notice>로그인을 준비하는 중…</Notice>}><LoginPage /></Suspense> : <Workspace />);

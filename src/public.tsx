@@ -12,9 +12,9 @@ export function PublicSite({ slug }: { slug?: string }) {
   const [offset, setOffset] = useState(0);
   const selected = useLoad<Item>(slug ? '/api/public/' + slug : undefined);
   const page = useLoad<{ items: Item[]; next: number | null }>(!slug ? '/api/public?kind=' + kind + '&offset=' + offset : undefined);
-  return <div className="public-site"><header className="public-header"><a href="/public" className="public-brand">cw_b_site<span>.</span></a><a href="/public">공개 기록</a></header>
+  return <div className="public-site"><header className="public-header"><a href="/" className="public-brand">cw_b_site<span>.</span></a><a href="/">공개 기록</a></header>
     <main className="public-main">{slug ? <>
-      <a className="back" href="/public"><ArrowLeft size={16} />공개 기록</a>
+      <a className="back" href="/"><ArrowLeft size={16} />공개 기록</a>
       {selected.loading && <Notice>불러오는 중…</Notice>}
       {selected.error && <Notice error>{selected.error}</Notice>}
       {selected.data && <article className="public-article"><p className="eyebrow">{tabs.find(tab => tab[0] === selected.data?.kind)?.[1]} · {dateLabel(selected.data.published_at)}</p>

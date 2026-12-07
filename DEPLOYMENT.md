@@ -2,7 +2,7 @@
 
 ## 무료 주소 이용
 
-Cloudflare의 무료 `workers.dev` 운영 주소를 기본으로 사용합니다. 등록된 패스키가 필요해 개인 화면과 API는 익명으로 접근할 수 없습니다. 외부 방문자는 공개 주소만 열 수 있고 최초 배포에서 공개 기능은 꺼져 있습니다. 버전 미리보기 주소는 비활성화합니다.
+Cloudflare의 무료 `workers.dev` 운영 주소를 기본으로 사용합니다. 등록된 패스키가 필요해 개인 화면과 API는 익명으로 접근할 수 없습니다. 루트 주소 `/`는 인스타그램 프로필에 연결할 수 있는 읽기 전용 공개 홈페이지입니다. `/public`도 공개 홈페이지로 유지되고 작업실은 `/app`에서 패스키 인증을 요구합니다. 공개 콘텐츠가 아직 없거나 기능이 꺼져 있으면 공개 홈페이지에는 빈 목록이 표시됩니다. 버전 미리보기 주소는 비활성화합니다.
 
 기존 설정은 사용자 도메인과 Cloudflare Access를 전제로 `workers.dev`를 껐습니다. Cloudflare 공식 문서에는 `workers.dev`의 도메인·경로별 Access 구성도 안내되어 있습니다. 계정에 Zero Trust를 별도로 구성하지 않아도 시작할 수 있도록 기본값으로 WebAuthn 패스키를 사용하며, Access 모드는 선택할 수 있습니다. 전체 Worker에 Access를 적용하면 공개 페이지도 가려질 수 있으므로 Access 모드를 쓰는 경우 경로별 정책을 사용합니다. [Workers 주소](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) · [Worker의 Access 설정](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
 
@@ -27,7 +27,7 @@ Cloudflare의 무료 `workers.dev` 운영 주소를 기본으로 사용합니다
 
 운영 계정 연결 뒤 처음 확인할 항목입니다.
 
-1. 시크릿 창에서 작업실·첨부 접근이 차단되고, `/public`이 빈 공개 목록으로 열리는지 확인합니다.
+1. 시크릿 창에서 작업실·첨부 접근이 차단되고, 루트 `/`가 로그인 없이 열리는지 확인합니다.
 2. 소유자 로그인 후 2027년 목표와 탐구 프로젝트 수를 확인합니다. 한국어 메모, 감상 기록, 학습 노트와 테스트 사진을 작성한 뒤 다른 기기에서 확인합니다. 출력된 로그에는 원본 내용이 들어가지 않아야 합니다.
 3. 테스트용 글이나 사진으로 공개와 철회를 확인합니다. 운영 공개 기능은 검수가 필요할 때 소유자가 켭니다.
 4. 첫 일일 백업의 성공 시간과 S3 외부 백업의 검증된 체크섬을 확인합니다. 새 배포 후 기록과 기존 패스키가 유지되는지 확인합니다. 임의의 기존 기록으로 복원하지 않습니다.
@@ -43,7 +43,7 @@ Cloudflare의 무료 `workers.dev` 운영 주소를 기본으로 사용합니다
 | GitHub Actions | 현재 공개 저장소의 표준 호스팅 러너는 무료입니다. 외부 백업은 러너 디스크에 복호화 가능한 작업 사본을 잠시 만들므로 최대 사용량을 모니터링합니다. |
 | 외부 백업 예시 | Backblaze B2의 첫 10GB 무료와 이후 월 US$6.95/TB를 검토할 수 있습니다. 재다운로드 검증도 전송량에 포함되며 정책 한도를 확인합니다. 본인 기기의 별도 암호화 저장소는 구독 없이 운영할 수 있습니다. |
 
-R2와 외부 저장소는 예산 알림을 켜고 같은 달의 예상 청구액, 백업 크기, 마지막 성공 시간을 확인합니다. 80% 수준에서 용량 증가, 백업 보존 기간 및 사진 원본 크기를 점검합니다. 유료 전환이나 도메인 구입은 사용자 승인 후 진행합니다.
+작업실 설정의 R2 용량에서 원본·파생 이미지·백업을 합한 버킷 사용량을 확인할 수 있습니다. 8GB부터 경고하고, 9GB에 도달하거나 업로드 결과가 9GB를 넘으면 새 이미지와 새 공개 이미지 저장을 막습니다. 여기서 GB는 10억 바이트입니다. 앱 외부에서 객체를 추가하면 설정에서 사용량을 다시 확인합니다. R2의 10GB-month 무료 제공량은 월간 저장 단위이므로 Cloudflare 사용량 화면에서 별도로 확인합니다. 80% 수준에서 용량 증가, 백업 보존 기간 및 사진 원본 크기를 점검합니다. 유료 전환이나 도메인 구입은 사용자 승인 후 진행합니다.
 
 - [Workers 요금](https://developers.cloudflare.com/workers/platform/pricing/) · [Workers 제한](https://developers.cloudflare.com/workers/platform/limits/)
 - [D1 요금](https://developers.cloudflare.com/d1/platform/pricing/) · [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)

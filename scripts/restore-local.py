@@ -42,7 +42,7 @@ def write_import(db, tables, destination):
         output.write("PRAGMA defer_foreign_keys=ON;\n")
         output.write("CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, "
                      "applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);\n")
-        schemas = ("0001_records.sql", "0003_passkeys.sql", "0004_publication_cleanup.sql")
+        schemas = ("0001_records.sql", "0003_passkeys.sql", "0004_publication_cleanup.sql", "0005_r2_usage.sql")
         for migration in schemas:
             output.write((migrations / migration).read_text())
             output.write("\n")
@@ -113,7 +113,7 @@ def restore(root, destination, verify_only):
         with sqlite3.connect(database) as db:
             restore_records(db, data)
             write_import(db, data, staging / "cloudflare-import.sql")
-            for migration in ("0003_passkeys.sql", "0004_publication_cleanup.sql"):
+            for migration in ("0003_passkeys.sql", "0004_publication_cleanup.sql", "0005_r2_usage.sql"):
                 db.executescript((migrations / migration).read_text())
         for key in required:
             target = staging / "objects" / key
