@@ -206,7 +206,7 @@ export async function setDeleted(db: D1Database, id: string, version: number, ac
     ? [db.prepare('DELETE FROM publications WHERE record_id=?').bind(id)] : [])]);
 }
 
-export async function bootstrap(db: D1Database): Promise<Bootstrap> {
+export async function bootstrap(db: D1Database): Promise<Omit<Bootstrap, 'authMode'>> {
   const [settings, years, categories, tags] = await db.batch<Record<string, unknown>>([
     db.prepare('SELECT * FROM settings WHERE singleton=1'), db.prepare('SELECT year FROM years ORDER BY year DESC'),
     db.prepare('SELECT * FROM categories ORDER BY name'), db.prepare('SELECT name FROM tags ORDER BY name'),

@@ -1,14 +1,18 @@
+import { passkeySession, secretMatches } from './passkeys';
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
 
 export type Env = {
   DB: D1Database; FILES: R2Bucket; WEB: Fetcher;
   ACCESS_ISSUER?: string; ACCESS_AUD?: string; OWNER_EMAIL?: string;
   LOCAL_OWNER?: string; BACKUP_TOKEN?: string;
+  AUTH_MODE?: string; SITE_ORIGIN?: string; PASSKEY_SETUP_CODE?: string;
 };
 const keySets = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 
 export async function isOwner(request: Request, env: Env) {
   const url = new URL(request.url);
+  if (env.SITE_ORIGIN && env.SITE_ORIGIN !== url.origin) return false;
+  if (env.AUTH_MODE === 'passkey') return Boolean(await passkeySession(request, env));
   if (env.LOCAL_OWNER === 'true' && url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return true;
   const token = request.headers.get('Cf-Access-Jwt-Assertion');
   const issuer = env.ACCESS_ISSUER;
@@ -39,11 +43,7 @@ export async function backupAuthorized(request: Request, env: Env) {
   if (!env.BACKUP_TOKEN || env.BACKUP_TOKEN.length < 32) return false;
   const supplied = request.headers.get('Authorization');
   if (!supplied?.startsWith('Bearer ') || supplied.length > 512) return false;
-  const hashes = await Promise.all([supplied.slice(7), env.BACKUP_TOKEN].map(async value =>
-    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))));
-  let difference = 0;
-  for (let index = 0; index < 32; index++) difference |= hashes[0][index] ^ hashes[1][index];
-  return difference === 0;
+  return secretMatches(supplied.slice(7), env.BACKUP_TOKEN);
 }
 
 export function sameOrigin(request: Request) {

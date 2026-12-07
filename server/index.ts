@@ -1,3 +1,5 @@
+import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
+import { authenticationOptions, logoutPasskey, passkeyState, registerPasskey, registrationOptions, verifyPasskey } from './passkeys';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { ZodError, z } from 'zod';
@@ -26,12 +28,43 @@ app.onError((error, c) => {
   return c.json({ error: '요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.' }, 500);
 });
 
+app.use('/api/passkey/*', async (c, next) => {
+  if (c.env.AUTH_MODE !== 'passkey') throw new InputError('패스키 모드를 사용하지 않습니다.', 404);
+  if (!sameOrigin(c.req.raw)) throw new InputError('다른 사이트에서 보낸 요청입니다.', 403);
+  await next();
+});
+app.get('/api/passkey/state', passkeyState);
+app.post('/api/passkey/enroll/options', bounded(400), async c => {
+  const { code } = z.object({ code: z.string().regex(/^[0-9a-f]{64}$/).optional() }).parse(await json(c));
+  return registrationOptions(c, code);
+});
+const credentialId = z.string().regex(/^[A-Za-z0-9_-]+$/).max(1400);
+const base64 = z.string().regex(/^[A-Za-z0-9_-]+$/);
+const credentialResponse = z.object({
+  id: credentialId, rawId: credentialId, type: z.literal('public-key'), clientExtensionResults: z.object({}),
+});
+app.post('/api/passkey/enroll', bounded(30_000), async c => {
+  const response = credentialResponse.extend({ response: z.object({
+    clientDataJSON: base64, attestationObject: base64,
+    transports: z.array(z.enum(['ble','cable','hybrid','internal','nfc','smart-card','usb'])).max(8).optional(),
+  }) }).parse(await json(c));
+  return registerPasskey(c, response as RegistrationResponseJSON);
+});
+app.post('/api/passkey/login/options', bounded(200), authenticationOptions);
+app.post('/api/passkey/login', bounded(30_000), async c => {
+  const response = credentialResponse.extend({ response: z.object({
+    clientDataJSON: base64, signature: base64, authenticatorData: base64, userHandle: base64.optional(),
+  }) }).parse(await json(c));
+  return verifyPasskey(c, response as AuthenticationResponseJSON);
+});
+app.post('/api/passkey/logout', bounded(200), logoutPasskey);
+
 app.use('/api/owner/*', async (c, next) => {
   if (!(await isOwner(c.req.raw, c.env))) return c.json({ error: '소유자 인증이 필요합니다.' }, 401);
   if (!sameOrigin(c.req.raw)) return c.json({ error: '다른 사이트에서 보낸 요청을 처리할 수 없습니다.' }, 403);
   await next();
 });
-app.get('/api/owner/bootstrap', async c => c.json(await bootstrap(c.env.DB)));
+app.get('/api/owner/bootstrap', async c => c.json({ ...await bootstrap(c.env.DB), authMode: c.env.AUTH_MODE === 'passkey' ? 'passkey' : 'access' }));
 app.get('/api/owner/records', async c => c.json(await listRecords(c.env.DB, new URL(c.req.url).searchParams)));
 app.get('/api/owner/records/:id', async c => c.json(await getRecord(c.env.DB, pathId(c))));
 app.put('/api/owner/records/:id', bounded(1_200_000), async c => {
@@ -248,12 +281,18 @@ app.post('/api/backup/status', bounded(1000), async c => {
 });
 
 app.all('/api/*', c => c.json({ error: '요청 경로를 찾을 수 없습니다.' }, 404));
-app.get('/login', c => c.redirect('/app'));
+app.get('/login', async c => {
+  if (c.env.AUTH_MODE !== 'passkey' || await isOwner(c.req.raw, c.env)) return c.redirect('/app');
+  return c.env.WEB.fetch(new URL('/index.html', c.req.url));
+});
 app.get('*', async c => {
   const url = new URL(c.req.url);
   if (url.pathname.startsWith('/assets/') || url.pathname === '/forest.webp') return c.env.WEB.fetch(c.req.raw);
   const publicRoute = url.pathname === '/public' || /^\/public\/[\da-f-]{36}$/i.test(url.pathname);
   if (!publicRoute && !(await isOwner(c.req.raw, c.env))) {
+    if (c.env.AUTH_MODE === 'passkey' && (url.pathname === '/' || url.pathname === '/app' || url.pathname.startsWith('/app/'))) {
+      return c.redirect('/login?next=' + encodeURIComponent(url.pathname + url.search));
+    }
     return c.html('<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>cw_b_site</title><main><h1>cw_b_site</h1><p>이 공간에 들어가려면 소유자 인증이 필요합니다.</p><a href="/public">공개 기록</a></main></html>', 401);
   }
   const slug = publicRoute ? url.pathname.split('/')[2] : undefined;

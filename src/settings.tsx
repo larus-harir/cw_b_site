@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { ArrowDown, ArrowUp, Download, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { homeSections, spaces, type Space } from '../shared/catalog';
@@ -5,6 +6,8 @@ import type { Bootstrap, Section, Settings } from '../shared/types';
 import { dateLabel, download, fetchChecked, json, message, owner, request, useLoad } from './client';
 import { Notice } from './components';
 import { sectionNames } from './home';
+
+const AddPasskeyButton = lazy(() => import('./login').then(module => ({ default: module.AddPasskeyButton })));
 
 export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () => void }) {
   const [settings, setSettings] = useState<Settings>(boot.settings);
@@ -47,6 +50,7 @@ export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () =
   }
   return <div className="settings-page">
     <header className="page-heading"><span className="eyebrow">Settings</span><h1>설정</h1><p>작업실의 표시 방식과 데이터 관리를 설정하세요.</p></header>
+    {boot.authMode === 'passkey' && <Suspense><AddPasskeyButton /></Suspense>}
     {error && <Notice error>{error}</Notice>}{status && <Notice>{status}</Notice>}
     <section className="editor-panel"><h2>홈 섹션</h2>
       {ordered.map(section => {

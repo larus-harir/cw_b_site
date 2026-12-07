@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { spaces, type Space } from '../shared/catalog';
 import type { Bootstrap } from '../shared/types';
-import { owner, useLoad } from './client';
+import { json, message, owner, request, useLoad } from './client';
 import { Notice } from './components';
 import { Home } from './home';
 import { icons, newUrl, route } from './navigation';
@@ -11,6 +11,7 @@ import { PublicSite } from './public';
 import { SettingsPage } from './settings';
 import './style.css';
 
+const LoginPage = lazy(() => import('./login').then(module => ({ default: module.LoginPage })));
 const Room = lazy(() => import('./rooms').then(module => ({ default: module.Room })));
 const EditorPage = lazy(() => import('./editor').then(module => ({ default: module.EditorPage })));
 
@@ -46,12 +47,16 @@ function Workspace() {
   const boot = load.data ?? ready;
   const ThemeIcon = theme === 'dark' ? Sun : Moon;
 
-  function logout() {
+  async function logout() {
     if (!confirm('로그아웃하면 이 브라우저에만 저장된 임시 초안이 삭제됩니다. 계속할까요?')) return;
+    if (boot?.authMode === 'passkey') {
+      try { await request('/api/passkey/logout', json('POST', {})); }
+      catch (cause) { window.alert(message(cause)); return; }
+    }
     try {
       Object.keys(localStorage).filter(key => key.startsWith('cw_b_site:draft:')).forEach(key => localStorage.removeItem(key));
     } catch { /* Browser storage is optional. */ }
-    location.href = '/cdn-cgi/access/logout';
+    location.href = boot?.authMode === 'passkey' ? '/login' : '/cdn-cgi/access/logout';
   }
   function nav(name: keyof typeof icons, label: string, href: string) {
     const Icon = icons[name];
@@ -69,7 +74,7 @@ function Workspace() {
         {nav('public','Public','/public')}{nav('settings','Settings',route('settings'))}
         <a href={route('trash')} aria-current={page === 'trash' ? 'page' : undefined}><Trash2 size={17} strokeWidth={1.7} /><span>휴지통</span></a>
       </nav>
-      <div className="sidebar-footer"><LockKeyhole size={15} /><span>나만의 공간</span><button className="side-logout" aria-label="로그아웃" title="로그아웃" onClick={logout}><LogOut size={16} /></button></div>
+      <div className="sidebar-footer"><LockKeyhole size={15} /><span>나만의 공간</span><button className="side-logout" aria-label="로그아웃" title="로그아웃" onClick={() => void logout()}><LogOut size={16} /></button></div>
     </aside>
     <div className="work-area">
       <header className="topbar">
@@ -93,4 +98,4 @@ function Workspace() {
   </div>;
 }
 const container = document.getElementById('root');
-if (container) createRoot(container).render(path[0] === 'public' ? <PublicSite slug={path[1]} /> : <Workspace />);
+if (container) createRoot(container).render(path[0] === 'public' ? <PublicSite slug={path[1]} /> : path[0] === 'login' ? <Suspense fallback={<Notice>로그인을 준비하는 중…</Notice>}><LoginPage /></Suspense> : <Workspace />);

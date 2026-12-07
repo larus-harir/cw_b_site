@@ -17,4 +17,4 @@ export type SiteRecord = RecordInput & {
 export type RecordSummary = Pick<SiteRecord, 'id' | 'kind' | 'title' | 'body' | 'version' | 'year' | 'updated_at' | 'happened_on' | 'pinned' | 'favorite' | 'deleted_at' | 'details' | 'tags' | 'assets' | 'category_id'>;
 export type Category = { id: string; space: Space; name: string };
 export type Settings = { sections: Section[]; publicEnabled: boolean };
-export type Bootstrap = { settings: Settings; years: number[]; categories: Category[]; tags: string[] };
+export type Bootstrap = { authMode: 'passkey' | 'access'; settings: Settings; years: number[]; categories: Category[]; tags: string[] };

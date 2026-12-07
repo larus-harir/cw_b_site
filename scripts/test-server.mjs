@@ -9,12 +9,15 @@ const cli = 'node_modules/wrangler/bin/wrangler.js';
 const env = { ...process.env, CI: '1', XDG_CONFIG_HOME: join(state, 'config'), XDG_CACHE_HOME: join(state, 'cache'),
   WRANGLER_SEND_METRICS: 'false' };
 const db = ['d1', 'execute', 'DB', '--local', '--persist-to', state];
-for (const migration of role === 'restore' ? ['0001_records'] : ['0001_records', '0002_initial_data']) {
+for (const migration of role === 'restore' ? ['0001_records', '0003_passkeys'] : ['0001_records', '0002_initial_data', '0003_passkeys']) {
   const applied = spawnSync(process.execPath, [cli, ...db, '--file', 'migrations/' + migration + '.sql'], { env, stdio: 'inherit' });
   if (applied.status !== 0) { rmSync(state, { recursive: true }); process.exit(applied.status ?? 1); }
 }
+const auth = role === 'passkey'
+  ? ['--var','AUTH_MODE:passkey','--var',`SITE_ORIGIN:http://localhost:${port}`,'--var','PASSKEY_SETUP_CODE:' + 'a'.repeat(64)]
+  : [];
 const server = spawn(process.execPath, [cli, 'dev', '--local', '--ip', '127.0.0.1', '--port', port, '--persist-to', state,
-  '--var', `LOCAL_OWNER:${role !== 'private'}`, '--var', 'BACKUP_TOKEN:fixture-only-cw-backup-token-46c9a9d0', '--env-file', '.dev.vars.example'],
+  '--var', `LOCAL_OWNER:${!['private','passkey'].includes(role)}`, ...auth, '--var', 'BACKUP_TOKEN:fixture-only-cw-backup-token-46c9a9d0', '--env-file', '.dev.vars.example'],
 { env, stdio: 'inherit' });
 server.on('close', code => { rmSync(state, { recursive: true, force: true }); process.exit(code ?? 0); });
 for (const signal of ['SIGTERM','SIGINT']) process.on(signal, () => server.kill(signal));
