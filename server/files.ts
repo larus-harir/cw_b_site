@@ -36,27 +36,45 @@ export async function upload(env: Env, form: FormData) {
     if (fileMime(new Uint8Array(thumbnail)) !== 'image/webp') throw new InputError('미리보기 형식을 확인해 주세요.', 415);
   }
   const hash = await digest(bytes);
+  const contentType: string = mime;
+  const size = bytes.length;
   const select = 'SELECT id,name,mime,size,thumbnail FROM assets WHERE digest=? AND gc_at IS NULL';
-  const existing = await env.DB.prepare(select).bind(hash).first();
-  if (existing) return existing;
+  type StoredAsset = { id: string; name: string; mime: string; size: number; thumbnail: number };
+  async function reuse(existing: StoredAsset) {
+    const original = await env.FILES.head(privateKey(existing.id));
+    if (!original) {
+      // The digest was verified against the incoming bytes. Re-create only a missing immutable object.
+      await env.FILES.put(privateKey(existing.id), bytes, { sha256: hash, onlyIf: { etagDoesNotMatch: '*' }, httpMetadata: { contentType } });
+    } else if (original.size !== size) {
+      throw new InputError('저장된 원본의 크기가 다릅니다. 백업에서 원본을 확인해 주세요.', 409);
+    }
+    if (existing.thumbnail && thumbnail && !await env.FILES.head(thumbKey(existing.id))) {
+      await env.FILES.put(thumbKey(existing.id), thumbnail, { onlyIf: { etagDoesNotMatch: '*' }, httpMetadata: { contentType: 'image/webp' } });
+    }
+    return { ...existing, thumbnail: Boolean(existing.thumbnail) };
+  }
+  const existing = await env.DB.prepare(select).bind(hash).first<StoredAsset>();
+  if (existing) return reuse(existing);
   const id = crypto.randomUUID();
   const name = file.name.replace(/[\x00-\x1F\x7F/\\]/g, '_').slice(0, 200) || '첨부파일';
   try {
-    await env.FILES.put(privateKey(id), bytes, { httpMetadata: { contentType: mime } });
+    await env.FILES.put(privateKey(id), bytes, { sha256: hash, httpMetadata: { contentType } });
     if (thumbnail) await env.FILES.put(thumbKey(id), thumbnail, { httpMetadata: { contentType: 'image/webp' } });
-    const result = await env.DB.prepare('INSERT OR IGNORE INTO assets(id,name,mime,size,digest,thumbnail,created_at) VALUES (?,?,?,?,?,?,?)')
-      .bind(id, name, mime, file.size, hash, Number(Boolean(thumbnail)), new Date().toISOString()).run();
-    if (!result.meta.changes) {
-      await env.FILES.delete([privateKey(id), thumbKey(id)]);
-      const winner = await env.DB.prepare(select).bind(hash).first();
-      if (winner) return winner;
-      throw new InputError('첨부파일 정리 중입니다. 다시 시도해 주세요.', 409);
-    }
-    return { id, name, mime, size: file.size, thumbnail: Boolean(thumbnail) };
   } catch (error) {
     await env.FILES.delete([privateKey(id), thumbKey(id)]).catch(() => undefined);
     throw error;
   }
+  // Once the DB request has been sent, its response could be lost after commit.
+  // Retain the objects unless D1 explicitly reports that this ID was not inserted.
+  const result = await env.DB.prepare('INSERT OR IGNORE INTO assets(id,name,mime,size,digest,thumbnail,created_at) VALUES (?,?,?,?,?,?,?)')
+    .bind(id, name, mime, file.size, hash, Number(Boolean(thumbnail)), new Date().toISOString()).run();
+  if (!result.meta.changes) {
+    await env.FILES.delete([privateKey(id), thumbKey(id)]);
+    const winner = await env.DB.prepare(select).bind(hash).first<StoredAsset>();
+    if (winner) return reuse(winner);
+    throw new InputError('첨부파일 정리 중입니다. 다시 시도해 주세요.', 409);
+  }
+  return { id, name, mime, size: file.size, thumbnail: Boolean(thumbnail) };
 }
 
 // Keep only PNG chunks needed to decode pixels. GPS, text and other metadata are discarded.
@@ -90,9 +108,10 @@ export function stripPng(bytes: Uint8Array<ArrayBuffer>) {
 export async function assetResponse(env: Env, id: string, thumbnail: boolean) {
   const asset = await env.DB.prepare('SELECT name,mime,thumbnail FROM assets WHERE id=? AND gc_at IS NULL')
     .bind(id).first<{ name: string; mime: string; thumbnail: number }>();
-  const object = asset && await env.FILES.get(thumbnail && asset.thumbnail ? thumbKey(id) : privateKey(id));
+  const preview = asset && thumbnail && asset.thumbnail ? await env.FILES.get(thumbKey(id)) : null;
+  const object = preview || (asset && await env.FILES.get(privateKey(id)));
   if (!asset || !object) throw new InputError('첨부파일을 찾을 수 없습니다.', 404);
-  const headers = new Headers({ 'Content-Type': object.httpMetadata?.contentType ?? asset.mime,
+  const headers = new Headers({ 'Content-Type': preview ? 'image/webp' : asset.mime,
     'Content-Length': String(object.size) });
   if (!asset.mime.startsWith('image/')) {
     headers.set('Content-Disposition', "attachment; filename*=UTF-8''" + encodeURIComponent(asset.name));
@@ -108,8 +127,18 @@ export async function collectUnattached(env: Env) {
     WHERE id IN (SELECT a.id FROM assets a WHERE a.created_at<? AND NOT EXISTS(SELECT 1 FROM record_assets ra WHERE ra.asset_id=a.id)
       AND NOT EXISTS(SELECT 1 FROM record_versions rv JOIN json_each(rv.snapshot,'$.files') j ON j.value=a.id) LIMIT 40)
     RETURNING id`).bind(now, cutoff).all<{ id: string }>();
-  for (const { id } of results) {
-    await env.FILES.delete([privateKey(id), thumbKey(id)]);
-    await env.DB.prepare('DELETE FROM assets WHERE id=? AND gc_at IS NOT NULL').bind(id).run();
+  if (results.length) {
+    await env.FILES.delete(results.flatMap(({ id }) => [privateKey(id), thumbKey(id)]));
+    await env.DB.prepare('DELETE FROM assets WHERE gc_at IS NOT NULL AND id IN (SELECT value FROM json_each(?))')
+      .bind(JSON.stringify(results.map(({ id }) => id))).run();
+  }
+  const { results: expired } = await env.DB.prepare(`SELECT image_key FROM publication_cleanup q WHERE queued_at < ?
+    AND NOT EXISTS (SELECT 1 FROM publications p WHERE p.image_key = q.image_key)
+    ORDER BY queued_at LIMIT 100`).bind(cutoff).all<{ image_key: string }>();
+  const keys = expired.map(item => item.image_key).filter(key => /^published\/[\da-f-]{36}$/i.test(key));
+  if (keys.length) {
+    await env.FILES.delete(keys);
+    await env.DB.prepare('DELETE FROM publication_cleanup WHERE image_key IN (SELECT value FROM json_each(?))')
+      .bind(JSON.stringify(keys)).run();
   }
 }

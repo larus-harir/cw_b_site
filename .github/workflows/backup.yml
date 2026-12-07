@@ -5,13 +5,17 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency: cw-external-backup
+concurrency: cw-production
 jobs:
   backup:
-    if: vars.CW_EXTERNAL_BACKUP_ENABLED == 'true'
+    if: github.ref == 'refs/heads/main' && vars.CW_EXTERNAL_BACKUP_ENABLED == 'true'
+    environment: production
     runs-on: ubuntu-latest
     env:
       CW_HOST: ${{ vars.CW_HOST }}
+      CW_D1_ID: ${{ vars.CW_D1_ID }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CW_D1_BACKUP_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
       CW_BACKUP_TOKEN: ${{ secrets.CW_BACKUP_TOKEN }}
       CW_AGE_RECIPIENT: ${{ vars.CW_AGE_RECIPIENT }}
       CW_S3_ENDPOINT: ${{ vars.CW_S3_ENDPOINT }}
@@ -19,37 +23,53 @@ jobs:
       AWS_DEFAULT_REGION: ${{ vars.CW_S3_REGION }}
       AWS_ACCESS_KEY_ID: ${{ secrets.CW_S3_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.CW_S3_SECRET_ACCESS_KEY }}
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
       - run: sudo apt-get update && sudo apt-get install -y age
-      - name: Verify, encrypt and upload
+      - id: source
+        run: node scripts/backup-source.mjs
+      - name: Export consistent D1 snapshot, verify files, encrypt and upload
         shell: bash
+        env:
+          SITE_HOST: ${{ steps.source.outputs.host }}
+          SITE_D1_ID: ${{ steps.source.outputs.id }}
         run: |
           set -euo pipefail
           umask 077
           scratch="$(mktemp -d)"
           trap 'rm -rf "$scratch"' EXIT
-          object="$(date -u '+%Y-%m-%dT%H%M%SZ').tar.age"
-          node scripts/export.mjs "https://$CW_HOST" "$scratch/cw_b_site_backup"
+          object="$(date -u '+%Y-%m-%dT%H%M%SZ')-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tar.age"
+          CW_D1_ID="$SITE_D1_ID" CW_HOST="$SITE_HOST" node scripts/production-config.mjs
+          # Wrangler prints a presigned link to the private SQL export. Never send its output to public Actions logs.
+          if ! npx wrangler d1 export DB --config wrangler.production.json --remote --output "$scratch/source.sql" > "$scratch/export.log" 2>&1; then
+            echo '::error::D1 내보내기 실패. 운영 DB, 토큰 권한 및 Cloudflare 상태를 확인해 주세요.'
+            exit 1
+          fi
+          node scripts/export.mjs "https://$SITE_HOST" "$scratch/cw_b_site_backup" "$scratch/source.sql"
+          rm -f "$scratch/source.sql"
           python3 scripts/restore-local.py "$scratch/cw_b_site_backup" --verify-only
-          tar -C "$scratch" -cf - cw_b_site_backup | age -r "$CW_AGE_RECIPIENT" -o "$scratch/$object"
-          destination="${CW_S3_PREFIX%/}/$object"
-          aws --endpoint-url "$CW_S3_ENDPOINT" s3 cp "$scratch/$object" "$destination" --only-show-errors
-          expected="$(sha256sum "$scratch/$object" | cut -d ' ' -f1)"
-          actual="$(aws --endpoint-url "$CW_S3_ENDPOINT" s3 cp "$destination" - --only-show-errors | sha256sum | cut -d ' ' -f1)"
-          test "$expected" = "$actual"
+          bash scripts/push-external-backup.sh "$scratch/cw_b_site_backup" "$object"
       - name: Report verified outcome
         if: always()
         shell: bash
         env:
           JOB_STATUS: ${{ job.status }}
+          SITE_HOST: ${{ steps.source.outputs.host || vars.CW_HOST }}
         run: |
           set -euo pipefail
+          if [ -z "$SITE_HOST" ]; then
+            echo "::warning::백업 호스트를 확인하지 못해 실패 상태를 앱에 전달할 수 없습니다."
+            exit 0
+          fi
           status=failure
           if [ "$JOB_STATUS" = success ]; then status=success; fi
-          curl --fail --silent --show-error --request POST "https://$CW_HOST/api/backup/status" \
+          curl --fail --silent --show-error --request POST "https://$SITE_HOST/api/backup/status" \
             --header "Authorization: Bearer $CW_BACKUP_TOKEN" --header 'Content-Type: application/json' \
             --data "{\"status\":\"$status\"}"

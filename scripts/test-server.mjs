@@ -9,7 +9,7 @@ const cli = 'node_modules/wrangler/bin/wrangler.js';
 const env = { ...process.env, CI: '1', XDG_CONFIG_HOME: join(state, 'config'), XDG_CACHE_HOME: join(state, 'cache'),
   WRANGLER_SEND_METRICS: 'false' };
 const db = ['d1', 'execute', 'DB', '--local', '--persist-to', state];
-for (const migration of role === 'restore' ? ['0001_records', '0003_passkeys'] : ['0001_records', '0002_initial_data', '0003_passkeys']) {
+for (const migration of role === 'restore' ? ['0001_records', '0003_passkeys', '0004_publication_cleanup'] : ['0001_records', '0002_initial_data', '0003_passkeys', '0004_publication_cleanup']) {
   const applied = spawnSync(process.execPath, [cli, ...db, '--file', 'migrations/' + migration + '.sql'], { env, stdio: 'inherit' });
   if (applied.status !== 0) { rmSync(state, { recursive: true }); process.exit(applied.status ?? 1); }
 }

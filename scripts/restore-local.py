@@ -28,11 +28,66 @@ def verified_data(root):
     return json.loads((root / "database/records.json").read_text()), expected
 
 
+def sql_literal(value):
+    if value is None:
+        return "NULL"
+    if isinstance(value, (int, float)):
+        return str(value)
+    return "CAST(X'" + value.encode("utf-8").hex() + "' AS TEXT)"
+
+
+def write_import(db, tables, destination):
+    """Build a single import for a new, unmigrated D1."""
+    with destination.open("x", encoding="utf-8") as output:
+        output.write("PRAGMA defer_foreign_keys=ON;\n")
+        output.write("CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, "
+                     "applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);\n")
+        schemas = ("0001_records.sql", "0003_passkeys.sql", "0004_publication_cleanup.sql")
+        for migration in schemas:
+            output.write((migrations / migration).read_text())
+            output.write("\n")
+        output.write("DELETE FROM settings;\n")
+        for table in tables:
+            cursor = db.execute(f'SELECT * FROM "{table}"')
+            columns = ",".join(f'"{entry[0]}"' for entry in cursor.description)
+            for row in cursor:
+                values = ",".join(map(sql_literal, row))
+                output.write(f'INSERT INTO "{table}" ({columns}) VALUES ({values});\n')
+        for migration in sorted((*schemas, "0002_initial_data.sql")):
+            output.write("INSERT INTO d1_migrations(name) VALUES (" + sql_literal(migration) + ");\n")
+
+
+migrations = Path(__file__).resolve().parent.parent / "migrations"
+
+
+def restore_records(db, data):
+    db.executescript((migrations / "0001_records.sql").read_text())
+    db.execute("BEGIN")
+    db.execute("PRAGMA defer_foreign_keys=ON")
+    db.execute("DELETE FROM settings")
+    table_names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")} - {"write_guard"}
+    if set(data) != table_names:
+        raise ValueError("DB 테이블 불일치")
+    for table, rows in data.items():
+        cols = [row[1] for row in db.execute(f'PRAGMA table_info("{table}")')]
+        sql = f'INSERT INTO "{table}" (' + ",".join(f'"{col}"' for col in cols) + ") VALUES (" + ",".join("?" for _ in cols) + ")"
+        for row in rows:
+            if set(row) != set(cols):
+                raise ValueError("DB 열 불일치")
+            db.execute(sql, [row[col] for col in cols])
+    db.execute("UPDATE settings SET public_enabled=0")
+    if db.execute("PRAGMA foreign_key_check").fetchall():
+        raise ValueError("외래 키 검증 실패")
+
+
 def restore(root, destination, verify_only):
     data, files = verified_data(root)
     required = {}
     for asset in data["assets"]:
-        required[f"private/{asset['id']}"] = asset["digest"]
+        key = f"private/{asset['id']}"
+        required[key] = asset["digest"]
+        if files.get("assets/" + key, {}).get("bytes") != asset["size"]:
+            raise ValueError("원본 바이트 수 불일치")
         if asset["thumbnail"]:
             required[f"thumb/{asset['id']}"] = None
     for item in data["publications"]:
@@ -45,6 +100,8 @@ def restore(root, destination, verify_only):
         if not entry or digest and entry["sha256"] != digest:
             raise ValueError("DB와 백업 객체의 연결이 올바르지 않음")
     if verify_only:
+        with sqlite3.connect(":memory:") as db:
+            restore_records(db, data)
         print(f"검증 완료: 기록 {len(data['records'])}개, 객체 {len(required)}개")
         return
     if destination.exists():
@@ -54,24 +111,10 @@ def restore(root, destination, verify_only):
     try:
         database = staging / "database.sqlite"
         with sqlite3.connect(database) as db:
-            migrations = Path(__file__).resolve().parent.parent / "migrations"
-            db.executescript((migrations / "0001_records.sql").read_text())
-            db.execute("BEGIN")
-            db.execute("PRAGMA defer_foreign_keys=ON")
-            db.execute("DELETE FROM settings")
-            table_names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")} - {"write_guard"}
-            if set(data) != table_names:
-                raise ValueError("DB 테이블 불일치")
-            for table, rows in data.items():
-                cols = [row[1] for row in db.execute(f'PRAGMA table_info("{table}")')]
-                sql = f'INSERT INTO "{table}" (' + ",".join(f'"{col}"' for col in cols) + ") VALUES (" + ",".join("?" for _ in cols) + ")"
-                for row in rows:
-                    if set(row) != set(cols):
-                        raise ValueError("DB 열 불일치")
-                    db.execute(sql, [row[col] for col in cols])
-            db.execute("UPDATE settings SET public_enabled=0")
-            if db.execute("PRAGMA foreign_key_check").fetchall():
-                raise ValueError("외래 키 검증 실패")
+            restore_records(db, data)
+            write_import(db, data, staging / "cloudflare-import.sql")
+            for migration in ("0003_passkeys.sql", "0004_publication_cleanup.sql"):
+                db.executescript((migrations / migration).read_text())
         for key in required:
             target = staging / "objects" / key
             target.parent.mkdir(parents=True, exist_ok=True)

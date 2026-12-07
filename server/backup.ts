@@ -1,13 +1,11 @@
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { z } from 'zod';
-import { catalog, kindList } from '../shared/catalog';
+import { catalog } from '../shared/catalog';
+import tables from '../shared/backup-tables.json';
 import type { Env } from './auth';
 import { digest, fileMime, privateKey, stripPng, thumbKey } from './files';
 import { InputError } from './validation';
 
-const detailTables = kindList.flatMap(kind => catalog[kind].table ?? []);
-const tables = ['years','categories','tags','records', ...detailTables, 'record_versions','record_tags','record_links',
-  'assets','record_assets','album_items','settings','publications','backup_logs'] as const;
 type Row = Record<string, string | number | null>;
 type Data = Record<string, Row[]>;
 const LIMIT = 18 * 1024 * 1024;
@@ -144,6 +142,7 @@ export async function restoreBundle(env: Env, bytes: Uint8Array<ArrayBuffer>, co
   const before = await backupBundle(env, true);
   await env.FILES.put('backups/pre-restore-' + crypto.randomUUID() + '.zip', before);
   const written: string[] = [];
+  let committing = false;
   try {
     for (const key of bundle.paths) {
       const content = bundle.files['assets/' + key];
@@ -173,13 +172,24 @@ export async function restoreBundle(env: Env, bytes: Uint8Array<ArrayBuffer>, co
       }
       if (rows.length) statements.push(env.DB.prepare(query).bind('[' + rows.join(',') + ']'));
     });
+    // Restore already carries the initial data. Adopt its migration on a schema-only target.
+    statements.push(
+      env.DB.prepare(`CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)`),
+      env.DB.prepare(`INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0001_records.sql'),('0002_initial_data.sql')`),
+      env.DB.prepare(`INSERT OR IGNORE INTO d1_migrations(name)
+        SELECT '0003_passkeys.sql' WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE name='owner_passkeys')
+        UNION ALL SELECT '0004_publication_cleanup.sql' WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE name='publication_cleanup')`),
+    );
+    statements.push(env.DB.prepare('INSERT INTO backup_logs VALUES (?,?,?,?,?)')
+      .bind(crypto.randomUUID(), 'restore', 'success', '분리된 환경에 백업을 복원했습니다.', created()));
+    committing = true;
     await env.DB.batch(statements);
   } catch (error) {
-    if (written.length) await env.FILES.delete(written).catch(() => undefined);
+    if (written.length && !committing) await env.FILES.delete(written).catch(() => undefined);
     if (error instanceof InputError) throw error;
     throw new InputError('관계형 데이터 검증 또는 DB 복원에 실패했습니다.', 409);
   }
-  await backupLog(env.DB, 'restore', 'success', '분리된 환경에 백업을 복원했습니다.');
   return preview;
 }
 
@@ -188,8 +198,12 @@ export async function dailyBackup(env: Env) {
   try {
     const data = JSON.stringify(await snapshot(env.DB));
     const sha256 = await digest(strToU8(data));
-    await env.FILES.put(key, data, { sha256, httpMetadata: { contentType: 'application/json' },
+    const object = await env.FILES.put(key, data, { sha256, httpMetadata: { contentType: 'application/json' },
       customMetadata: { sha256, format: 'cw_b_site', version: '1' } });
+    const stored = await env.FILES.head(key);
+    if (!stored || stored.version !== object.version || stored.customMetadata?.sha256 !== sha256) {
+      throw new Error('Daily backup verification failed');
+    }
     await backupLog(env.DB, 'daily', 'success', 'DB 백업을 저장했습니다.');
   } catch {
     await backupLog(env.DB, 'daily', 'failure', 'DB 백업을 생성하거나 저장하지 못했습니다.');

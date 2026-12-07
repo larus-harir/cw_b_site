@@ -196,12 +196,14 @@ app.post('/api/owner/records/:id/publication', bounded(publicImageLimit + 32_768
   if (file instanceof File && record.kind !== 'photo') throw new InputError('공개 사진 기록에만 이미지를 추가할 수 있습니다.');
   const slug = record.publication?.slug ?? crypto.randomUUID();
   let imageKey: string | null = null;
+  let writingSnapshot = false;
   try {
     if (file instanceof File) {
       const bytes = stripPng(new Uint8Array(await file.arrayBuffer()));
       imageKey = 'published/' + crypto.randomUUID();
       await c.env.FILES.put(imageKey, bytes, { httpMetadata: { contentType: 'image/png' } });
     }
+    writingSnapshot = true;
     await runGuarded(c.env.DB, [
       c.env.DB.prepare(`INSERT INTO publications(slug,record_id,kind,visibility,title,body,image_key,published_at)
         SELECT ?,id,kind,?,?,?, ?,? FROM records WHERE id=? AND version=? AND deleted_at IS NULL
@@ -212,7 +214,11 @@ app.post('/api/owner/records/:id/publication', bounded(publicImageLimit + 32_768
       ...changed(c.env.DB),
     ]);
   } catch (error) {
-    if (imageKey) await c.env.FILES.delete(imageKey).catch(() => undefined);
+    if (imageKey) {
+      const referenced = writingSnapshot ? await c.env.DB.prepare('SELECT 1 FROM publications WHERE image_key=?').bind(imageKey)
+        .first().then(Boolean).catch(() => true) : false;
+      if (!referenced && (!writingSnapshot || error instanceof InputError)) await c.env.FILES.delete(imageKey).catch(() => undefined);
+    }
     throw error;
   }
   return c.json(await getRecord(c.env.DB, record.id));

@@ -1,0 +1,9 @@
+[
+  "years", "categories", "tags", "records",
+  "writings", "study_projects", "study_notes", "study_sources",
+  "media_items", "media_reviews", "photos", "photo_albums",
+  "goals", "goal_logs", "trackers", "tracker_entries",
+  "scripture_progress", "personal_projects", "spaces", "space_entries",
+  "record_versions", "record_tags", "record_links", "assets",
+  "record_assets", "album_items", "settings", "publications", "backup_logs"
+]
