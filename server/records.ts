@@ -1,4 +1,4 @@
-import { catalog, kindList, seoulDate } from '../shared/catalog';
+import { catalog, kindList, seoulDate, spaces, type Space } from '../shared/catalog';
 import type { Bootstrap, Category, Detail, PhotoFile, RecordInput, RecordSummary, SiteRecord } from '../shared/types';
 import { InputError } from './validation';
 
@@ -49,21 +49,30 @@ export async function getRecord(db: D1Database, id: string): Promise<SiteRecord>
 export async function listRecords(db: D1Database, query: URLSearchParams) {
   const where = [query.get('trash') === '1' ? 'r.deleted_at IS NOT NULL' : 'r.deleted_at IS NULL'];
   const args: (string | number)[] = [];
-  const kinds = (query.get('kind') ?? '').split(',').filter(Boolean);
+  const kinds = [...new Set((query.get('kind') ?? '').split(',').filter(Boolean))];
   if (kinds.length && kinds.every(kind => kindList.includes(kind as never))) {
     where.push(`r.kind IN (${kinds.map(() => '?').join(',')})`);
     args.push(...kinds);
+  }
+  const space = query.get('space') as Space | null;
+  if (space && Object.hasOwn(spaces, space)) {
+    const matching = kindList.filter(kind => catalog[kind].space === space);
+    where.push(`r.kind IN (${matching.map(() => '?').join(',')})`);
+    args.push(...matching);
   }
   for (const [name, column] of [['year', 'year'], ['category', 'category_id']]) {
     const value = query.get(name);
     if (value) { where.push(`r.${column} = ?`); args.push(value); }
   }
-  const search = query.get('q')?.normalize().trim().slice(0, 120);
-  if (search) {
+  const search = query.get('q')?.normalize().trim().slice(0, 120) ?? '';
+  const terms = search.split(/\s+/).filter(Boolean).slice(0, 8);
+  for (const term of terms) {
     where.push(`(instr(lower(r.title), lower(?)) > 0 OR instr(lower(r.body), lower(?)) > 0
       OR instr(lower(${relatedTitle}), lower(?)) > 0
+      OR EXISTS (SELECT 1 FROM json_each(${detailsCase}) field WHERE field.key IN ('creator','author','topic','genre','edition','camera','location')
+        AND instr(lower(field.value), lower(?)) > 0)
       OR EXISTS (SELECT 1 FROM record_tags t WHERE t.record_id = r.id AND instr(lower(t.tag), lower(?)) > 0))`);
-    args.push(search, search, search, search);
+    args.push(term, term, term, term, term);
   }
   if (query.get('tag')) {
     where.push('EXISTS (SELECT 1 FROM record_tags WHERE record_id = r.id AND tag = ?)');
@@ -76,15 +85,15 @@ export async function listRecords(db: D1Database, query: URLSearchParams) {
     const relations = kindList.flatMap(kind => {
       const { table, fields } = catalog[kind];
       return fields.filter(field => field.type === 'relation').map(field =>
-        `EXISTS (SELECT 1 FROM ${table} WHERE record_id = r.id AND ${field.key} = ?)`);
+        `SELECT record_id FROM ${table} WHERE ${field.key} = ?`);
     });
-    where.push(`(${relations.join(' OR ')} OR EXISTS (SELECT 1 FROM record_links WHERE source_id = r.id AND target_id = ?))`);
+    where.push(`r.id IN (${relations.join(' UNION ALL ')} UNION ALL SELECT source_id FROM record_links WHERE target_id = ?)`);
     args.push(...relations.map(() => parent), parent);
   }
   for (const [name, op] of [['from', '>='], ['to', '<=']]) {
     const value = query.get(name);
     if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-      where.push(`coalesce(r.happened_on,substr(r.created_at,1,10)) ${op} ?`);
+      where.push(`coalesce(r.happened_on,date(r.created_at,'+9 hours')) ${op} ?`);
       args.push(value);
     }
   }
@@ -103,9 +112,12 @@ export async function listRecords(db: D1Database, query: URLSearchParams) {
   const sort = sorts[query.get('sort') ?? ''] ?? 'r.pinned DESC, r.updated_at DESC, r.id';
   const offset = Math.max(0, Math.min(10_000_000, Math.floor(Number(query.get('offset')) || 0)));
   const limit = Math.max(1, Math.min(80, Math.floor(Number(query.get('limit')) || 30)));
-  const { results } = await db.prepare(`${baseQuery.replace('r.*', 'r.id,r.kind,r.title,substr(r.body,1,300) AS body,r.year,r.category_id,r.happened_on,r.pinned,r.favorite,r.version,r.created_at,r.updated_at,r.deleted_at')}
+  const snippet = terms.length
+    ? " , (SELECT substr(r.body,max(1,instr(lower(r.body),lower(?))-36),150)) AS snippet"
+    : '';
+  const { results } = await db.prepare(`${baseQuery.replace('r.*', 'r.id,r.kind,r.title,substr(r.body,1,300) AS body,r.year,r.category_id,r.happened_on,r.pinned,r.favorite,r.version,r.created_at,r.updated_at,r.deleted_at')}${snippet}
     FROM records r WHERE ${where.join(' AND ')} ORDER BY ${sort} LIMIT ? OFFSET ?`)
-    .bind(...args, limit + 1, offset).all<Row>();
+    .bind(...(terms.length ? [terms[0]] : []), ...args, limit + 1, offset).all<Row>();
   return { items: results.slice(0, limit).map(summary), next: results.length > limit ? offset + limit : null };
 }
 

@@ -13,7 +13,7 @@ export function Notice({ children, error = false, tone = 'neutral' }: {
 export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return <div className="empty"><FileText aria-hidden size={22} /><p>{children}</p>{action}</div>;
 }
-export function RecordList({ items, gallery = false }: { items: RecordSummary[]; gallery?: boolean }) {
+export function RecordList({ items, gallery = false, excerpts = false }: { items: RecordSummary[]; gallery?: boolean; excerpts?: boolean }) {
   return <div className={gallery ? 'gallery' : 'record-list'}>{items.map(item => {
     const file = item.assets.find(asset => asset.mime.startsWith('image/'));
     return <a className={gallery ? 'gallery-item' : 'record-row'} href={editUrl(item.id)} key={item.id}>
@@ -21,7 +21,8 @@ export function RecordList({ items, gallery = false }: { items: RecordSummary[];
         : <span className="gallery-photo no-photo"><FileText /></span>)}
       <span className="record-text"><strong>{item.kind === 'space' && item.details.icon ? String(item.details.icon) + ' ' : ''}{item.title || item.related_title || (item.kind === 'memo' && item.body.trim().slice(0, 48)) || '제목 없음'}</strong>
         <span>{catalog[item.kind].label} · {dateLabel(item.happened_on ?? item.updated_at)}
-          {item.tags.length ? ' · ' + item.tags.slice(0, 3).map(tag => '#' + tag).join(' ') : ''}</span></span>
+          {item.tags.length ? ' · ' + item.tags.slice(0, 3).map(tag => '#' + tag).join(' ') : ''}</span>
+        {excerpts && (item.snippet || item.body) && <span className="record-excerpt">{item.snippet || item.body}</span>}</span>
       {item.pinned && <Pin size={15} aria-label="고정됨" />}{item.favorite && <Star size={15} aria-label="즐겨찾기" />}
       {!gallery && <ArrowRight aria-hidden size={16} className="row-arrow" />}
     </a>;

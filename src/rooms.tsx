@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Grid2X2, List, Plus, Search, Upload } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { catalog, goalProgress, kindList, seoulDate, seoulYear, spaces, statuses, type Kind, type Space } from '../shared/catalog';
 import type { Bootstrap, RecordInput, RecordSummary } from '../shared/types';
 import { dateLabel, json, listPath, message, owner, request, useLoad, type RecordPage } from './client';
@@ -11,29 +11,38 @@ export function Room({ name, boot }: { name: Space | 'search' | 'trash'; boot: B
   const params = new URLSearchParams(location.search);
   const room = name in spaces ? name as Space : undefined;
   const kinds = kindList.filter(kind => !room || catalog[kind].space === room);
-  const [kind, setKind] = useState<Kind | ''>('');
+  const isSearch = name === 'search';
+  const [scope, setScope] = useState<Space | ''>(() => Object.hasOwn(spaces, params.get('space') ?? '') ? params.get('space') as Space : '');
+  const [kind, setKind] = useState<Kind | ''>(() => {
+    const choice = params.get('kind') as Kind;
+    return kinds.includes(choice) ? choice : '';
+  });
   const [year, setYear] = useState(params.get('year') ?? (room === 'yearly' ? String(seoulYear()) : ''));
   const [yearInput, setYearInput] = useState(String(seoulYear()));
   const [localYears, setLocalYears] = useState(boot.years);
   const [query, setQuery] = useState(params.get('q') ?? '');
-  const [tag, setTag] = useState('');
-  const [category, setCategory] = useState('');
-  const [state, setState] = useState('');
-  const [equipment, setEquipment] = useState('');
-  const [parent, setParent] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [sort, setSort] = useState(room === 'yearly' ? 'goal' : '');
-  const [offset, setOffset] = useState(0);
+  const [tag, setTag] = useState(params.get('tag') ?? '');
+  const [category, setCategory] = useState(params.get('category') ?? '');
+  const [state, setState] = useState(params.get('state') ?? '');
+  const [equipment, setEquipment] = useState(params.get('equipment') ?? '');
+  const [parent, setParent] = useState(params.get('parent') ?? '');
+  const [from, setFrom] = useState(params.get('from') ?? '');
+  const [to, setTo] = useState(params.get('to') ?? '');
+  const [sort, setSort] = useState(params.get('sort') ?? (room === 'yearly' ? 'goal' : ''));
+  const [offset, setOffset] = useState(() => Math.max(0, Math.min(1000000, Math.trunc(Number(params.get('offset')) || 0))));
   const [gallery, setGallery] = useState(room === 'photography' || room === 'culture');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
   const [favorite, setFavorite] = useState(params.get('favorite') === '1');
   const yearContext = room === 'yearly' && localYears.includes(Number(year)) ? Number(year) : undefined;
-  const page = useLoad<RecordPage>(listPath({ kind: kind || (room && room !== 'yearly' ? kinds.join(',') : undefined), year,
-    q: query, tag, category, sort, state, equipment, offset, parent, from, to,
-    trash: name === 'trash' ? 1 : undefined, favorite: favorite ? 1 : undefined }));
+  const filters = { kind, space: isSearch ? scope : '', year, q: query, tag, category, sort, state, equipment, offset, parent, from, to, favorite: favorite ? 1 : undefined };
+  const filterUrl = listPath({ ...filters, offset: offset || undefined }).split('?')[1];
+  useEffect(() => {
+    if (isSearch) window.history.replaceState(window.history.state, '', location.pathname + (filterUrl ? '?' + filterUrl : ''));
+  }, [filterUrl, isSearch]);
+  const page = useLoad<RecordPage>(listPath({ ...filters, kind: kind || (room && room !== 'yearly' ? kinds.join(',') : undefined), year,
+    trash: name === 'trash' ? 1 : undefined }));
   const stats = useLoad<{ goals: { total: number; active: number; complete: number; progress: number }; scripture: number }>(
     room === 'yearly' ? owner + '/metrics?year=' + (year || '') : undefined);
   const trends = useLoad<{ id: string; title: string; target: number | null; unit: string | null; points: { date: string; value: number }[] }[]>(
@@ -104,15 +113,24 @@ export function Room({ name, boot }: { name: Space | 'search' | 'trash'; boot: B
       {trends.data?.map(tracker => <Trend key={tracker.id} tracker={tracker} />)}
     </section>}
     <section className="filters">
-      {kinds.length > 1 && <div className="tabs" aria-label="기록 유형"><button aria-pressed={!kind} onClick={() => { setKind(''); setOffset(0); }}>전체</button>
+      {!isSearch && kinds.length > 1 && <div className="tabs" aria-label="기록 유형"><button aria-pressed={!kind} onClick={() => { setKind(''); setOffset(0); }}>전체</button>
         {kinds.map(item => <button aria-pressed={kind === item} key={item} onClick={() => { setKind(item); setOffset(0); }}>{catalog[item].label}</button>)}</div>}
       <div className="filter-row">
-        <label className="filter-search"><Search size={17} /><input aria-label="기록 검색" type="search" value={query} placeholder="기록 검색" onChange={event => filter(setQuery, event.target.value)} /></label>
+        <label className="filter-search"><Search size={17} /><input aria-label="기록 검색" type="search" maxLength={120} value={query} placeholder={isSearch ? "제목, 본문, 태그 검색" : "기록 검색"} onChange={event => filter(setQuery, event.target.value)} /></label>
+        {isSearch && <select aria-label="검색할 공간" value={scope} onChange={event => { setScope(event.target.value as Space | ''); setKind(''); setOffset(0); }}>
+          <option value="">모든 공간</option>{Object.entries(spaces).map(([key, value]) => <option value={key} key={key}>{value[1]}</option>)}
+        </select>}
         {room && boot.categories.some(item => item.space === room) && <select aria-label="분류 필터" value={category} onChange={event => filter(setCategory, event.target.value)}>
           <option value="">전체 분류</option>{boot.categories.filter(item => item.space === room).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>}
         {['culture','photography'].includes(room ?? '') && <button className="icon-button" onClick={() => setGallery(!gallery)} aria-label={gallery ? '목록 보기' : '갤러리 보기'}>{gallery ? <List size={20} /> : <Grid2X2 size={20} />}</button>}
       </div>
       <details className="editor-details filter-details"><summary>세부 필터</summary><div className="filter-row">
+        {isSearch && <select aria-label="기록 유형" value={kind} onChange={event => { setKind(event.target.value as Kind | ''); setOffset(0); }}>
+          <option value="">모든 기록 유형</option>{kinds.filter(item => !scope || catalog[item].space === scope).map(item =>
+            <option key={item} value={item}>{catalog[item].label}</option>)}
+        </select>}
+        {isSearch && <div className="filter-dates"><label>기간 시작<input type="date" value={from} onChange={event => filter(setFrom, event.target.value)} /></label>
+          <label>기간 끝<input type="date" value={to} onChange={event => filter(setTo, event.target.value)} /></label></div>}
         {room !== 'yearly' && <select aria-label="연도 필터" value={year} onChange={event => filter(setYear, event.target.value)}><option value="">전체 연도</option>
           {localYears.map(value => <option key={value}>{value}</option>)}</select>}
         <select aria-label="태그 필터" value={tag} onChange={event => filter(setTag, event.target.value)}><option value="">전체 태그</option>
@@ -140,7 +158,7 @@ export function Room({ name, boot }: { name: Space | 'search' | 'trash'; boot: B
           finally { page.refresh(); }
         }} /> :
         <RecordList key={item.id} items={[item]} />)}
-    </div> : <RecordList items={items} gallery={gallery} />}
+    </div> : <RecordList items={items} gallery={gallery} excerpts={isSearch && Boolean(query.trim())} />}
     <Pagination offset={offset} next={page.data?.next ?? null} onChange={setOffset} />
   </div>;
 }

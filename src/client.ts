@@ -20,20 +20,21 @@ export const json = (method: string, value: unknown): RequestInit => ({
   method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value),
 });
 export function useLoad<T>(path?: string) {
-  const [state, setState] = useState<{ data?: T; error?: string; code?: number; loading: boolean }>({ loading: Boolean(path) });
+  const [state, setState] = useState<{ path?: string; data?: T; error?: string; code?: number; loading: boolean }>({ path, loading: Boolean(path) });
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!path) { setState({ loading: false }); return; }
     const controller = new AbortController();
-    setState({ loading: true });
+    setState({ path, loading: true });
     request<T>(path, { signal: controller.signal })
-      .then(data => setState({ data, loading: false }))
+      .then(data => { if (!controller.signal.aborted) setState({ path, data, loading: false }); })
       .catch(error => {
-        if (!controller.signal.aborted) setState({ error: error.message, code: error.status, loading: false });
+        if (!controller.signal.aborted) setState({ path, error: error.message, code: error.status, loading: false });
       });
     return () => controller.abort();
   }, [path, tick]);
-  return { ...state, refresh: () => setTick(value => value + 1) };
+  const current = state.path === path ? state : { loading: Boolean(path), data: undefined, error: undefined, code: undefined };
+  return { ...current, refresh: () => setTick(value => value + 1) };
 }
 
 export type RecordPage = { items: RecordSummary[]; next: number | null };

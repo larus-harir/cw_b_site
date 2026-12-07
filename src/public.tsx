@@ -8,13 +8,21 @@ import { Prose } from './markdown';
 
 const tabs = [['','전체'], ['writing','글'], ['review','문화'], ['photo','사진'], ['study','학습'], ['goal','연간 목표'], ['space_entry','기타']] as const;
 const postPath = (slug: string) => '/public/' + slug;
+function feedSearch(kind: string, type: string, offset: number) {
+  const values = new URLSearchParams();
+  if (kind) values.set('kind', kind);
+  if (kind === 'review' && type) values.set('type', type);
+  if (offset) values.set('offset', String(offset));
+  const query = values.toString();
+  return query ? '?' + query : '';
+}
 const postType = (item: PublicPost) => item.work_type || catalog[item.kind].label;
 const itemTitle = (item: PublicPost) => item.title || item.work_title || (item.kind === 'photo' ? '사진' : '제목 없음');
 
-function Gallery({ item, detail = false }: { item: PublicPost; detail?: boolean }) {
+function Gallery({ item, href }: { item: PublicPost; href?: string }) {
   const [position, setPosition] = useState(0);
   const [touchStart, setTouchStart] = useState<number>();
-  const inline = new Set(detail ? [...item.body.matchAll(/!\[[^\]]*\]\(\/api\/public\/[\da-f-]{36}\/image\/(\d+)(?:[\s)])/gi)]
+  const inline = new Set(!href ? [...item.body.matchAll(/!\[[^\]]*\]\(\/api\/public\/[\da-f-]{36}\/image\/(\d+)(?:[\s)])/gi)]
     .map(match => Number(match[1])) : []);
   const images = item.images.filter(index => !inline.has(index));
   if (!images.length) return null;
@@ -29,7 +37,7 @@ function Gallery({ item, detail = false }: { item: PublicPost; detail?: boolean 
       if (Math.abs(delta) > 45) setPosition(value => Math.min(images.length - 1, Math.max(0, value + (delta < 0 ? 1 : -1))));
       setTouchStart(undefined);
     }}>
-    {detail ? image : <a href={postPath(item.slug)}>{image}</a>}
+    {href ? <a href={href}>{image}</a> : image}
     {images.length > 1 && <div className="gallery-controls">
       <button className="icon-button" aria-label="이전 이미지" disabled={position === 0} onClick={() => setPosition(position - 1)}><ChevronLeft size={18} /></button>
       <span role="status">{position + 1} / {images.length}</span>
@@ -43,7 +51,7 @@ function WorkInfo({ item }: { item: PublicPost }) {
   return (title || item.creator) && <p className="feed-creator">{[title, item.creator].filter(Boolean).join(' · ')}</p>;
 }
 
-function FeedItem({ item }: { item: PublicPost }) {
+function FeedItem({ item, href }: { item: PublicPost; href: string }) {
   const excerpt = item.body
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -61,11 +69,11 @@ function FeedItem({ item }: { item: PublicPost }) {
   }, [short]);
   return <article className="feed-item">
     <p className="article-meta">{postType(item)} · <time dateTime={item.published_at}>{dateLabel(item.published_at)}</time></p>
-    <Gallery item={item} />
-    <h2><a href={postPath(item.slug)}>{itemTitle(item)}</a></h2>
+    <Gallery item={item} href={href} />
+    <h2><a href={href}>{itemTitle(item)}</a></h2>
     <WorkInfo item={item} />
     {short && <p className="feed-excerpt" ref={text}>{short}</p>}
-    {(clipped || excerpt.length > 220 || item.body.length >= 650) && <a className="text-link feed-more" href={postPath(item.slug)} aria-label={itemTitle(item) + ' 더보기'}>더보기<ArrowUpRight size={14} /></a>}
+    {(clipped || excerpt.length > 220 || item.body.length >= 650) && <a className="text-link feed-more" href={href} aria-label={itemTitle(item) + ' 더보기'}>더보기<ArrowUpRight size={14} /></a>}
   </article>;
 }
 
@@ -81,9 +89,14 @@ function Share({ slug }: { slug: string }) {
 }
 
 export function PublicSite({ slug, themeToggle }: { slug?: string; themeToggle: ReactNode }) {
-  const [kind, setKind] = useState<string>('');
-  const [workType, setWorkType] = useState('');
-  const [offset, setOffset] = useState(0);
+  const params = new URLSearchParams(location.search);
+  const [kind, setKind] = useState<string>(() => tabs.find(([value]) => params.get('kind') === value)?.[0] ?? '');
+  const [workType, setWorkType] = useState(() => kind === 'review' ? (params.get('type') ?? '').slice(0, 60) : '');
+  const [offset, setOffset] = useState(() => Math.floor(Math.max(0, Math.min(1_000_000, Number(params.get('offset')) || 0)) / 24) * 24);
+  const filters = feedSearch(kind, workType, offset);
+  useEffect(() => {
+    if (!slug) window.history.replaceState(window.history.state, '', location.pathname + filters);
+  }, [filters, slug]);
   const selected = useLoad<PublicPost>(slug ? '/api/public/' + slug : undefined);
   const page = useLoad<{ items: PublicPost[]; types: string[]; next: number | null }>(!slug ? '/api/public?' +
     new URLSearchParams({ kind, offset: String(offset), type: workType }) : undefined);
@@ -92,14 +105,14 @@ export function PublicSite({ slug, themeToggle }: { slug?: string; themeToggle: 
     <a href="/" className="public-brand">cw_b_site<span aria-hidden="true">.</span></a>
     <nav className="public-header-actions" aria-label="공개 사이트 메뉴"><a className="text-link" href="/app">작업실<ArrowUpRight size={14} /></a>{themeToggle}</nav>
   </header><main className="public-main">{slug ? <>
-    <a className="back" href="/"><ArrowLeft size={16} />공개 기록</a>
+    <a className="back" href={'/' + filters}><ArrowLeft size={16} />공개 기록</a>
     {selected.loading && <Notice>불러오는 중…</Notice>}
     {selected.error && <Notice error>{selected.error}</Notice>}
     {item && <article className="public-article">
       <p className="article-meta">{postType(item)} · <time dateTime={item.published_at}>{dateLabel(item.published_at)}</time></p>
       <h1>{itemTitle(item)}</h1>
       <WorkInfo item={item} />
-      <Gallery item={item} detail />
+      <Gallery item={item} />
       <Prose publicMode publicSlug={item.slug} text={item.body} />
       <Share slug={item.slug} />
     </article>}
@@ -115,7 +128,7 @@ export function PublicSite({ slug, themeToggle }: { slug?: string; themeToggle: 
     {page.loading && <Notice>불러오는 중…</Notice>}
     {page.error && <Notice error>{page.error} <button onClick={page.refresh}>다시 시도</button></Notice>}
     {!page.loading && !page.error && !page.data?.items.length && <Empty>공개된 기록이 없습니다.</Empty>}
-    <div className="public-feed">{page.data?.items.map(item => <FeedItem key={item.slug} item={item} />)}</div>
-    <Pagination offset={offset} next={page.data?.next ?? null} size={24} onChange={setOffset} />
+    <div className="public-feed">{page.data?.items.map(item => <FeedItem key={item.slug} item={item} href={postPath(item.slug) + filters} />)}</div>
+    <Pagination offset={offset} next={page.data?.next ?? null} size={24} onChange={next => { setOffset(next); window.scrollTo(0, 0); }} />
   </>}</main></div>;
 }
