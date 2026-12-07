@@ -22,4 +22,3 @@ if (!rules.some(rule => rule.id === dailyId)) {
   await api(lifecyclePath, { method: 'PUT', payload: { rules: [...rules, { id: dailyId, enabled: true,
     conditions: { prefix: 'backups/daily/' }, deleteObjectsTransition: { condition: { type: 'Age', maxAge: 30 * 86400 } } }] } });
 }
-
