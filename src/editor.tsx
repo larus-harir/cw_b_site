@@ -29,6 +29,15 @@ export function EditorPage({ id, boot }: { id?: string; boot: Bootstrap }) {
   return <Editor boot={boot} server={requested.data} create={() => initialRecord(kind, params)} key={id ?? window.location.search} />;
 }
 
+function comparable(input: RecordInput) {
+  const details = Object.fromEntries(catalog[input.kind].fields.map(field => {
+    const value = input.details[field.key];
+    return [field.key, typeof value === 'string' ? value.trim() || null : value ?? null];
+  }));
+  return JSON.stringify({ ...recordInput(input), title: input.title.trim(), details,
+    tags: [...new Set(input.tags.map(tag => tag.trim().normalize()))].sort(), links: [...input.links].sort() });
+}
+
 function readDraft(key: string): Draft | undefined {
   try { const saved = localStorage.getItem(key); return saved ? JSON.parse(saved) : undefined; }
   catch { return undefined; }
@@ -43,6 +52,7 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
   const [assets, setAssets] = useState<PhotoFile[]>(server?.assets ?? []);
   const [status, setStatus] = useState(local ? '이 기기에서 찾은 초안' : server ? '저장 완료' : '새 기록');
   const [error, setError] = useState('');
+  const [loginRequired, setLoginRequired] = useState(false);
   const [conflict, setConflict] = useState(Boolean(local && server && local.version !== server.version));
   const [preview, setPreview] = useState(false);
   const [focus, setFocus] = useState(false);
@@ -98,7 +108,17 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
     }
     setStatus('저장 중…');
     setError('');
-    inFlight.current = request<SiteRecord>(owner + '/records/' + snapshot.id, json('PUT', { expected: savedVersion.current, record: snapshot }))
+    setLoginRequired(false);
+    const endpoint = owner + '/records/' + snapshot.id;
+    inFlight.current = request<SiteRecord>(endpoint, json('PUT', { expected: savedVersion.current, record: snapshot }))
+      .catch(async cause => {
+        // A network interruption can hide a successful write. Only adopt an exact match.
+        if (cause instanceof RequestError && cause.status === 409) {
+          const latest = await request<SiteRecord>(endpoint).catch(() => undefined);
+          if (latest && !latest.deleted_at && comparable(latest) === comparable(snapshot)) return latest;
+        }
+        throw cause;
+      })
       .then(result => {
         savedVersion.current = result.version;
         retryCount.current = 0;
@@ -122,6 +142,7 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
       }).catch(cause => {
         const statusCode = cause instanceof RequestError ? cause.status : 0;
         if (statusCode === 409) setConflict(true);
+        if (statusCode === 401 || statusCode === 403) setLoginRequired(true);
         setStatus('저장 실패');
         setError(message(cause));
         if ((statusCode === 0 || statusCode >= 500) && ++retryCount.current <= 3 && mounted.current) {
@@ -261,7 +282,7 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
   return <main className={'editor' + (focus ? ' focus-editor' : '')}>
     <div className="editor-top"><a className="back" href={route(definition.space)}><ArrowLeft size={16} />{definition.label}</a>
       <div className="field-line"><span className="save-status" role="status">{status}</span><button type="button" className="primary" disabled={conflict} onClick={forcedSave}><Save size={16} />저장</button></div></div>
-    {error && <Notice error>{error}</Notice>}
+    {error && <Notice error>{error}{loginRequired && <> <a className="text-link" href={location.pathname + location.search}>이 초안을 유지하고 다시 로그인</a></>}</Notice>}
     {conflict && <div className="notice error">서버와 이 기기의 초안이 다릅니다. 초안을 보관한 뒤 다시 편집해 주세요. <button onClick={() => void reloadLatest()}>최신 기록 열기</button></div>}
     <input className="editor-title" aria-label="제목" placeholder={record.kind === 'memo' ? '제목 (선택)' : definition.label + ' 제목'} maxLength={300}
       value={record.title} onChange={event => update({ title: event.target.value })} />

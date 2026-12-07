@@ -1,12 +1,12 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { ArrowDown, ArrowUp, Download, Upload } from 'lucide-react';
-import { useState } from 'react';
 import { homeSections, spaces, type Space } from '../shared/catalog';
 import type { Bootstrap, Section, Settings } from '../shared/types';
 import { dateLabel, download, fetchChecked, json, message, owner, request, useLoad } from './client';
 import { Notice } from './components';
 import { sectionNames } from './home';
 
+const backupTime = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' });
 const AddPasskeyButton = lazy(() => import('./login').then(module => ({ default: module.AddPasskeyButton })));
 
 export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () => void }) {
@@ -45,7 +45,12 @@ export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () =
       const preview = await request<typeof restore>(owner + '/restore', { method: 'POST', body: backupFile,
         headers: { 'Content-Type': 'application/zip', ...(confirmed ? { 'X-Restore-Confirm': 'restore-empty' } : {}) } });
       setRestore(preview); backups.refresh();
-      if (confirmed) { setStatus('데이터와 파일 복원을 완료했습니다.'); setBackupFile(undefined); setRestore(undefined); refresh(); storage.refresh(); }
+      if (confirmed) {
+        setBackupFile(undefined); setRestore(undefined); refresh(); storage.refresh();
+        try { setSettings((await request<Bootstrap>(owner + '/bootstrap')).settings); }
+        catch { setStatus('복원했습니다. 설정 화면을 새로고침해 주세요.'); return; }
+        setStatus('데이터와 파일 복원을 완료했습니다.');
+      }
     });
   }
   return <div className="settings-page">
@@ -108,10 +113,11 @@ export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () =
           <p>기록과 파일이 없는 별도 환경에서만 복원할 수 있습니다. 공개 기능은 꺼진 상태로 복원됩니다.</p>
           <label>확인 문구<input value={confirmText} onChange={event => setConfirmText(event.target.value)} placeholder="빈 환경에 복원" /></label>
           <button className="danger" disabled={busy || confirmText !== '빈 환경에 복원'} onClick={() => void importFile(true)}>복원 실행</button></>}</div>}
-      <h3>최근 백업 상태</h3>
+      <p className="muted">ZIP은 18 MiB까지 만들 수 있습니다. 사진이 많아지면 운영 백업으로 전체 자료를 보관하세요.</p>
+      <h3>최근 백업 상태 · 한국 시간</h3>
       {backups.error && <Notice error>{backups.error}</Notice>}
       {!backups.loading && !backups.data?.length && <p className="muted">기록된 백업 실행이 없습니다.</p>}
-      <div className="backup-events">{backups.data?.map(item => <div key={item.id}><time>{dateLabel(item.created_at)}</time><strong>{item.status === 'success' ? '성공' : '실패'}</strong><span>{item.message}</span></div>)}</div>
+      <div className="backup-events">{backups.data?.map(item => <div key={item.id}><time>{backupTime.format(new Date(item.created_at))}</time><strong>{item.status === 'success' ? '성공' : '실패'}</strong><span>{item.message}</span></div>)}</div>
     </section>
   </div>;
 }

@@ -1,6 +1,6 @@
 import {
   generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse,
-  type AuthenticationResponseJSON, type WebAuthnCredential, type RegistrationResponseJSON,
+  type AuthenticationResponseJSON, type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 import { isoBase64URL } from '@simplewebauthn/server/helpers';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
@@ -114,7 +114,7 @@ export async function registrationOptions(c: C, code: string | undefined) {
   const options = await generateRegistrationOptions({ rpName: 'cw_b_site', rpID, userName: 'owner',
     userDisplayName: 'cw_b_site 소유자', userID: new TextEncoder().encode('cw_b_site:owner'),
     attestationType: 'none', supportedAlgorithmIDs: [-7, -257],
-    authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
+    authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
     excludeCredentials: results.map(row => ({ id: row.id })),
   });
   await setChallenge(c, current ? 'add' : 'enroll', options.challenge, current);
@@ -149,10 +149,7 @@ export async function registerPasskey(c: C, response: RegistrationResponseJSON) 
 
 export async function authenticationOptions(c: C) {
   const { rpID } = config(c);
-  const { results } = await c.env.DB.prepare('SELECT id,transports FROM owner_passkeys LIMIT 10').all<Credential>();
-  if (!results.length) throw new InputError('먼저 소유자 패스키를 등록해 주세요.', 409);
-  const options = await generateAuthenticationOptions({ rpID, userVerification: 'required',
-    allowCredentials: results.map(row => ({ id: row.id, transports: JSON.parse(row.transports) as WebAuthnCredential['transports'] })) });
+  const options = await generateAuthenticationOptions({ rpID, userVerification: 'required' });
   await setChallenge(c, 'login', options.challenge);
   return c.json(options);
 }

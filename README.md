@@ -22,7 +22,7 @@ npx playwright install chromium
 npm run test:all
 ```
 
-Playwright는 별도의 임시 D1/R2 환경 세 개를 만듭니다. 이미 설치된 Linux Chromium은 로컬에서 자동 사용합니다. 개발 D1/R2 상태는 `.wrangler/state`에 유지됩니다.
+Playwright는 별도의 임시 D1/R2 환경 네 개를 만듭니다. 이미 설치된 Linux Chromium은 로컬에서 자동 사용합니다. 개발 D1/R2 상태는 `.wrangler/state`에 유지됩니다.
 
 | 작업 | 명령 |
 | --- | --- |
@@ -31,7 +31,7 @@ Playwright는 별도의 임시 D1/R2 환경 세 개를 만듭니다. 이미 설�
 | 통합 테스트 | `npm run test:e2e` |
 | 파일 분할 백업 | `npm run backup -- SITE NEW_DIRECTORY` |
 | 별도 로컬 복원 | `npm run restore -- BACKUP_DIRECTORY NEW_DIRECTORY` |
-| 운영 배포 | `npm run deploy` 후속 설정은 배포 문서 참고 |
+| 운영 배포 | GitHub Actions의 Deploy to Cloudflare 또는 계정 설정 후 `npm run deploy` |
 
 - [시스템 구조](ARCHITECTURE.md)
 - [데이터베이스](DATABASE.md)

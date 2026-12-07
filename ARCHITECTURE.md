@@ -4,7 +4,7 @@ React와 TypeScript로 작업실과 공개 사이트를 구현합니다. Vite가
 
 ```mermaid
 flowchart LR
-  Owner[소유자] --> Access[Cloudflare Access]
+  Owner[소유자] --> Access[WebAuthn 패스키 또는 Cloudflare Access]
   Access --> API[Worker 소유자 API]
   API --> DB[(D1 기록)]
   API --> Private[(R2 원본 및 썸네일)]

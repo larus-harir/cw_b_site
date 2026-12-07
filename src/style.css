@@ -266,3 +266,5 @@ textarea.editor-body { font-size: 16px; }
 .login-page .editor-panel { padding: clamp(20px, 5vw, 35px); }
 .login-page h1 { margin: 12px 0; }
 .passkey-code { display: grid; gap: 6px; margin-bottom: 12px; }
+
+.home-year-select { width: auto; max-width: 100%; min-height: 35px; }

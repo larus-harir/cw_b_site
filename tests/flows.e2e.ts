@@ -1,7 +1,8 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { unzipSync, zipSync } from 'fflate';
 import type { Kind } from '../shared/catalog';
@@ -144,12 +145,19 @@ test('multi-photo, ordered album, checked ZIP, split backup and fresh D1/R2 rest
   const photos = (await (await api.get(owner + '/records?kind=photo')).json()).items as SiteRecord[];
   expect(photos).toHaveLength(2);
   expect(photos[0].assets[0].id).toBe(photos[1].assets[0].id);
+  const memo = await save(api, record('memo', '백업 메모', { body: '백업한 메모 문장', tags: ['보존'] }));
+  const writing = await save(api, record('writing', '백업 글', { body: '# 복원한 글', links: [memo.id] }));
+  const work = await save(api, record('work', '백업 작품', { details: { creator: '창작자' } }));
+  const review = await save(api, record('review', '백업 감상', { details: { work_id: work.id, rating: 5 } }));
+  const goal = await save(api, record('goal', '시험용 백업 목표', { year: 2027, details: { status: '진행 중' } }));
+  const project = await save(api, record('study_project', '백업 탐구', { details: { goal_id: goal.id } }));
+  const note = await save(api, record('study_note', '백업 탐구 노트', { details: { project_id: project.id }, links: [review.id] }));
   const album = await save(api, record('album', '사진집', { album: photos.map(photo => photo.id), details: { cover_id: photos[1].id, album_type: '사진집' } }));
   const restoredOrder = [...album.album].reverse();
   const albumInput = record('album', album.title, { id: album.id, album: restoredOrder, details: album.details });
   expect((await save(api, albumInput, album.version)).album).toEqual(restoredOrder);
-  const boot = await (await api.get(owner + '/bootstrap')).json();
-  expect((await api.put(owner + '/settings', { headers: originHeaders, data: { ...boot.settings, publicEnabled: true } })).ok()).toBe(true);
+  const sections = ['photography','yearly','recent'];
+  expect((await api.put(owner + '/settings', { headers: originHeaders, data: { sections, publicEnabled: true } })).ok()).toBe(true);
   const publishedPhoto = await api.post(owner + '/records/' + photos[0].id + '/publication', {
     headers: originHeaders, multipart: { visibility: 'public', version: String(photos[0].version), image: { name: 'photo.png', mimeType: 'image/png', buffer: png } },
   });
@@ -179,14 +187,44 @@ test('multi-photo, ordered album, checked ZIP, split backup and fresh D1/R2 rest
   expect(await (await api.get(target + owner + '/files/' + photos[0].assets[0].id)).body()).toEqual(png);
   expect((await api.get(target + '/api/public/' + slug)).status()).toBe(404);
 
+  for (const expected of [memo, writing, work, review, goal, project, note]) {
+    const response = await api.get(target + owner + '/records/' + expected.id);
+    expect(response.ok()).toBeTruthy();
+    const restored = await response.json();
+    expect(restored).toMatchObject({ title: expected.title, body: expected.body, details: expected.details, links: expected.links, tags: expected.tags });
+  }
+  const restoredSettings = await (await api.get(target + owner + '/bootstrap')).json();
+  expect(restoredSettings.settings).toMatchObject({ sections, publicEnabled: false });
+  expect((await api.put(target + owner + '/settings', { headers: { Origin: target }, data: { sections, publicEnabled: true } })).ok()).toBe(true);
+  expect((await api.get(target + '/api/public/' + slug)).ok()).toBe(true);
+  expect(await (await api.get(target + '/api/public/' + slug + '/image')).body()).toEqual(png);
+
   const dir = mkdtempSync(join(tmpdir(), 'cw-export-test-'));
   try {
     const backedUp = spawnSync(process.execPath, ['scripts/export.mjs', origin, join(dir, 'export')],
       { encoding: 'utf8', env: { ...process.env, CW_BACKUP_TOKEN: token } });
     expect(backedUp.status, backedUp.stderr).toBe(0);
-    const unpacked = spawnSync('python3', ['scripts/restore-local.py', join(dir, 'export'), join(dir, 'restored')], { encoding: 'utf8' });
+    const inputSQL = join(dir, 'native.sql');
+    const schema = readFileSync('migrations/0001_records.sql', 'utf8');
+    const auth = readFileSync('migrations/0003_passkeys.sql', 'utf8');
+    writeFileSync(inputSQL, schema + auth + readFileSync(join(dir, 'export', 'database/database.sql'), 'utf8') +
+      "INSERT INTO owner_sessions VALUES ('excluded-test-session', 42);");
+    const native = spawnSync(process.execPath, ['scripts/export.mjs', origin, join(dir, 'native'), inputSQL, join(dir, 'export')],
+      { encoding: 'utf8', env: { ...process.env, CW_BACKUP_TOKEN: token } });
+    expect(native.status, native.stderr).toBe(0);
+    expect(readFileSync(join(dir, 'native', 'database/records.json'), 'utf8')).not.toContain('excluded-test-session');
+    const unpacked = spawnSync('python3', ['scripts/restore-local.py', join(dir, 'native'), join(dir, 'restored')], { encoding: 'utf8' });
     expect(unpacked.status, unpacked.stderr).toBe(0);
     expect(readFileSync(join(dir, 'restored', 'objects/private', photos[0].assets[0].id))).toEqual(png);
+    const stagingDB = new DatabaseSync(':memory:');
+    try {
+      const normalized = readFileSync(join(dir, 'restored', 'cloudflare-import.sql'), 'utf8');
+      stagingDB.exec('BEGIN;\n' + normalized + '\nCOMMIT;');
+      expect(stagingDB.prepare('SELECT public_enabled FROM settings').get()?.public_enabled).toBe(0);
+      expect(stagingDB.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+      expect(stagingDB.prepare("SELECT name FROM d1_migrations WHERE name='0002_initial_data.sql'").get()).toBeDefined();
+      expect(() => stagingDB.exec(normalized)).toThrow();
+    } finally { stagingDB.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -206,4 +244,68 @@ test('failed autosave keeps a browser draft and manual retry saves it', async ({
   unavailable = false;
   await page.getByRole('button', { name: '저장', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: '저장 완료' })).toBeVisible();
+});
+
+test('all workspace entries remain usable at 320px in dark mode', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 750 });
+  await page.goto('/app');
+  await page.getByRole('button', { name: '다크 모드' }).click();
+  const rooms = [
+    ['memo','메모'], ['writing','글쓰기'], ['study','학습'], ['culture','감상'], ['photography','사진'],
+    ['yearly','연간 기록'], ['personal','개인 관리'], ['spaces','나의 공간'], ['search','통합 검색'],
+    ['settings','설정'], ['trash','휴지통'],
+  ];
+  for (const [path, heading] of rooms) {
+    await page.goto('/app/' + path);
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBe(320);
+  }
+});
+
+test('a lost response after a committed autosave does not create a false conflict', async ({ page }) => {
+  let savedOnce = false;
+  await page.route('**/api/owner/records/*', async route => {
+    if (!savedOnce && route.request().method() === 'PUT') {
+      const committed = await route.fetch();
+      expect(committed.ok()).toBeTruthy();
+      savedOnce = true;
+      await route.abort();
+    } else await route.continue();
+  });
+  await page.goto('/app/new?kind=memo');
+  await page.getByRole('textbox', { name: '본문' }).fill('응답 유실 뒤에도 한 번만 저장할 메모');
+  await expect(page.getByRole('status').filter({ hasText: '저장 완료' })).toBeVisible({ timeout: 10_000 });
+  expect(savedOnce).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: '본문' })).toHaveValue('응답 유실 뒤에도 한 번만 저장할 메모');
+});
+
+test('split export handles a photo library above the web ZIP limit', async ({ request: api }) => {
+  const contents = Array.from({ length: 3 }, (_, index) => {
+    const bytes = Buffer.alloc(6_600_000, 32);
+    bytes.write('%PDF-1.4\n% test fixture ' + index);
+    return bytes;
+  });
+  const originals = [];
+  for (const [index, buffer] of contents.entries()) {
+    const response = await api.post(owner + '/files', { headers: originHeaders, multipart: {
+      original: { name: 'test-' + index + '.pdf', mimeType: 'application/pdf', buffer },
+    } });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    originals.push(await response.json());
+  }
+  expect((await api.get(owner + '/backup')).status()).toBe(413);
+  const dir = mkdtempSync(join(tmpdir(), 'cw-large-backup-'));
+  try {
+    const result = spawnSync(process.execPath, ['scripts/export.mjs', origin, join(dir, 'export')], {
+      encoding: 'utf8', env: { ...process.env, CW_BACKUP_TOKEN: token },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const verify = spawnSync('python3', ['scripts/restore-local.py', join(dir, 'export'), join(dir, 'restored')], { encoding: 'utf8' });
+    expect(verify.status, verify.stderr).toBe(0);
+    for (const [index, file] of originals.entries()) {
+      expect(readFileSync(join(dir, 'restored/objects/private', file.id)).equals(contents[index])).toBe(true);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
