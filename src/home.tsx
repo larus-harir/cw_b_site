@@ -4,13 +4,11 @@ import { catalog, kindList, seoulDate, seoulYear } from '../shared/catalog';
 import type { Bootstrap, Section } from '../shared/types';
 import { listPath, owner, useLoad, type RecordPage } from './client';
 import { Empty, Notice, RecordList } from './components';
+import { DeviceDrafts } from './capture';
 import { CalendarHome } from './calendar';
+import { DashboardLayout, sectionNames } from './home-layout';
 import { newUrl, route } from './navigation';
 
-export const sectionNames: Record<Section, string> = {
-  yearly: '연간 목표', recent: '최근 기록', study: '진행 중인 학습', culture: '최근 감상', photography: '최근 추가한 사진',
-  favorites: '고정 및 즐겨찾기', spaces: '기타', calendar_today: '오늘 일정', calendar_upcoming: '다가오는 일정', calendar_mini: '미니 캘린더',
-};
 type CalendarSection = 'calendar_today' | 'calendar_upcoming' | 'calendar_mini';
 type RecordSection = Exclude<Section, 'yearly' | CalendarSection>;
 const activeKinds = kindList.filter(kind => catalog[kind].space !== 'personal').join(',');
@@ -20,6 +18,7 @@ const homeQuery: Record<RecordSection, Record<string, string | number>> = {
 };
 
 export function Home({ boot }: { boot: Bootstrap }) {
+  const [sections, setSections] = useState(boot.settings.sections);
   const date = new Date(seoulDate() + 'T00:00:00+09:00');
   return <div className="home">
     <section className="hero" aria-labelledby="hero-title">
@@ -32,7 +31,9 @@ export function Home({ boot }: { boot: Bootstrap }) {
         <a className="button secondary" href={newUrl('writing')}>새 글 쓰기</a>
         <a className="button secondary" href={route('calendar?new=1')}>일정 추가</a></div>
     </section>
-    <div className="home-grid">{boot.settings.sections.map(section => section === 'yearly'
+    <DeviceDrafts />
+    <DashboardLayout sections={sections} onSave={setSections} />
+    <div className="home-grid">{sections.map(section => section === 'yearly'
       ? <YearWidget key={section} boot={boot} /> : section === 'calendar_today' || section === 'calendar_upcoming' || section === 'calendar_mini'
         ? <CalendarHome key={section} mode={section} /> : <HomeSection key={section} section={section} />)}</div>
   </div>;

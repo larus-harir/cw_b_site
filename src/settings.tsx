@@ -1,10 +1,10 @@
 import { lazy, Suspense, useState } from 'react';
-import { ArrowDown, ArrowUp, Download, Upload } from 'lucide-react';
-import { homeSections, spaces, type Space } from '../shared/catalog';
-import type { Bootstrap, Section, Settings } from '../shared/types';
+import { Download, Upload } from 'lucide-react';
+import { spaces, type Space } from '../shared/catalog';
+import type { Bootstrap, Settings } from '../shared/types';
 import { dateLabel, download, fetchChecked, json, message, owner, request, useLoad } from './client';
 import { Notice } from './components';
-import { sectionNames } from './home';
+import { HomeLayoutFields } from './home-layout';
 
 const backupTime = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' });
 const AddPasskeyButton = lazy(() => import('./login').then(module => ({ default: module.AddPasskeyButton })));
@@ -30,15 +30,6 @@ export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () =
     maximumFractionDigits: bytes < 10_000_000 ? 6 : 2,
   }) + 'GB';
   const backups = useLoad<{ id: string; channel: string; status: string; message: string; created_at: string }[]>(owner + '/backup-status');
-  const ordered = [...settings.sections, ...homeSections.filter(section => !settings.sections.includes(section))];
-
-  function move(section: Section, offset: number) {
-    const list = [...settings.sections];
-    const from = list.indexOf(section), to = from + offset;
-    if (from < 0 || to < 0 || to >= list.length) return;
-    [list[from], list[to]] = [list[to], list[from]];
-    setSettings({ ...settings, sections: list });
-  }
   async function run(callback: () => Promise<void>) {
     setError(''); setStatus(''); setBusy(true);
     try { await callback(); }
@@ -64,15 +55,7 @@ export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () =
     {boot.authMode === 'passkey' && <Suspense><AddPasskeyButton /></Suspense>}
     {error && <Notice error>{error}</Notice>}{status && <Notice>{status}</Notice>}
     <section className="editor-panel"><h2>홈 섹션</h2>
-      {ordered.map(section => {
-        const index = settings.sections.indexOf(section);
-        return <div className="setting-row" key={section}><label className="checkbox">
-          <input type="checkbox" checked={index >= 0} onChange={() => setSettings({ ...settings, sections: index >= 0
-            ? settings.sections.filter(item => item !== section) : [...settings.sections, section] })} />{sectionNames[section]}</label>
-          <button className="icon-button" disabled={index <= 0} aria-label={sectionNames[section] + ' 위로'} onClick={() => move(section, -1)}><ArrowUp size={16} /></button>
-          <button className="icon-button" disabled={index < 0 || index === settings.sections.length - 1} aria-label={sectionNames[section] + ' 아래로'} onClick={() => move(section, 1)}><ArrowDown size={16} /></button>
-        </div>;
-      })}
+      <HomeLayoutFields sections={settings.sections} onChange={sections => setSettings({ ...settings, sections })} />
       <h3>공개 사이트</h3><label className="checkbox"><input type="checkbox" checked={settings.publicEnabled} onChange={event => setSettings({ ...settings, publicEnabled: event.target.checked })} />공개 기능 사용</label>
       <p className="muted">기능을 끄면 공개 목록과 공유 주소가 차단됩니다. 다시 켜면 기존 공개본에 접근할 수 있습니다.</p>
       <div className="field-line"><button className="primary" disabled={busy} onClick={() => void run(async () => {

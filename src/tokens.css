@@ -12,6 +12,11 @@
   --border: #e2e5e9;
   --control-border: #848e9b;
   --heading: #253449;
+  --calendar-saturday: #315f83;
+  --calendar-sunday: #96382f;
+  --calendar-selected: #253449;
+  --calendar-selected-border: #253449;
+  --calendar-selected-text: #ffffff;
   --primary: #253449;
   --primary-hover: #324962;
   --on-primary: #ffffff;
@@ -50,6 +55,11 @@
   --border: #3a4658;
   --control-border: #78899e;
   --heading: #f2f5fa;
+  --calendar-saturday: #a1c8e8;
+  --calendar-sunday: #ffb6ac;
+  --calendar-selected: #253449;
+  --calendar-selected-border: #a1c8e8;
+  --calendar-selected-text: #ffffff;
   --primary: #354b65;
   --primary-hover: #415a78;
   --on-primary: #ffffff;

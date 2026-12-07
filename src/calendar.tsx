@@ -9,6 +9,7 @@ import { editUrl, route } from './navigation';
 const endpoint = owner + '/calendar';
 const dayString = (date: Date) => date.toISOString().slice(0, 10);
 const week = ['일', '월', '화', '수', '목', '금', '토'];
+const weekend = (index: number) => index % 7 === 0 ? 'sunday' : index % 7 === 6 ? 'saturday' : undefined;
 const noon = (day: string) => new Date(day + 'T12:00:00Z');
 function nextDay(day: string, offset: number) {
   const date = noon(day);
@@ -34,10 +35,10 @@ function MonthGrid({ month, selected, onSelect, mini = false, revision = 0 }: {
   const today = seoulDate();
   return <>
     <div className={'month-grid' + (mini ? ' mini-month' : '')}>
-      {week.map(day => <span className="weekday" key={day}>{day}</span>)}
-      {days.map(day => {
+      {week.map((day, index) => <span className="weekday" data-weekend={weekend(index)} key={day}>{day}</span>)}
+      {days.map((day, index) => {
         const count = counts.data?.[day] ?? 0;
-        return <button key={day} className={day.startsWith(month.slice(0, 7)) ? undefined : 'other-month'}
+        return <button key={day} data-weekend={weekend(index)} className={day.startsWith(month.slice(0, 7)) ? undefined : 'other-month'}
           aria-label={displayDate(day) + (count ? ', 일정 ' + count + '개' : '')}
           aria-current={day === today ? 'date' : undefined} aria-pressed={day === selected} onClick={() => onSelect(day)}>
           <span>{Number(day.slice(-2))}</span>{count > 0 && <small aria-hidden="true">{mini ? '•' : count + '건'}</small>}
@@ -88,6 +89,7 @@ export function Calendar() {
     offset: String(offset), revision: String(revision) }));
   function select(date: string) {
     setMonth(nextMonth(date, 0)); setDay(date); setOffset(0);
+    window.history.replaceState(window.history.state, '', route('calendar?date=' + date));
   }
   async function save(event: FormEvent) {
     event.preventDefault();

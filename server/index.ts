@@ -118,10 +118,17 @@ app.post('/api/owner/years', bounded(2000), async c => {
   await c.env.DB.prepare('INSERT OR IGNORE INTO years VALUES (?)').bind(value.year).run();
   return c.json({ ok: true });
 });
+const homeLayout = z.array(z.enum(homeSections)).max(homeSections.length)
+  .transform(value => JSON.stringify([...new Set(value)]));
+app.put('/api/owner/settings/home', bounded(7000), async c => {
+  const { sections } = z.object({ sections: homeLayout }).parse(await json(c));
+  await c.env.DB.prepare('UPDATE settings SET sections=? WHERE singleton=1').bind(sections).run();
+  return c.json({ ok: true });
+});
 app.put('/api/owner/settings', bounded(7000), async c => {
-  const value = z.object({ sections: z.array(z.enum(homeSections)).max(homeSections.length), publicEnabled: z.boolean() }).parse(await json(c));
+  const value = z.object({ sections: homeLayout, publicEnabled: z.boolean() }).parse(await json(c));
   await c.env.DB.prepare('UPDATE settings SET sections=?,public_enabled=? WHERE singleton=1')
-    .bind(JSON.stringify([...new Set(value.sections)]), Number(value.publicEnabled)).run();
+    .bind(value.sections, Number(value.publicEnabled)).run();
   return c.json({ ok: true });
 });
 app.post('/api/owner/categories', bounded(3000), async c => {

@@ -1,13 +1,15 @@
-import { ArrowUpRight, BookOpen, ChevronRight, LogOut, Menu, Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowUpRight, BookOpen, ChevronRight, LogOut, Menu, Search, Trash2 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { spaces, type Space } from '../shared/catalog';
 import type { Bootstrap } from '../shared/types';
 import { json, message, owner, request, useLoad } from './client';
+import { CaptureMenu } from './capture';
+import { draftPrefix } from './drafts';
 import { Notice } from './components';
 import { Calendar } from './calendar';
 import { Home } from './home';
-import { icons, newUrl, route } from './navigation';
+import { icons, route } from './navigation';
 import { PublicSite } from './public';
 import { SettingsPage } from './settings';
 import { initializeTheme, ThemeToggle } from './theme';
@@ -56,7 +58,7 @@ function Workspace() {
       catch (cause) { window.alert(message(cause)); return; }
     }
     try {
-      Object.keys(localStorage).filter(key => key.startsWith('cw_b_site:draft:')).forEach(key => localStorage.removeItem(key));
+      Object.keys(localStorage).filter(key => key.startsWith(draftPrefix)).forEach(key => localStorage.removeItem(key));
     } catch { /* Browser storage is optional. */ }
     location.href = boot?.authMode === 'passkey' ? '/login' : '/cdn-cgi/access/logout';
   }
@@ -87,7 +89,7 @@ function Workspace() {
           <kbd>Ctrl K</kbd></form>
           <a className="icon-button mobile-search" href={route('search')} aria-label="통합 검색"><Search size={19} /></a>
           <ThemeToggle initial={initialTheme} />
-          <a className="button primary top-new" aria-label="새 기록" href={newUrl('memo')}><Plus size={17} /><span>새 기록</span></a></div>
+          <CaptureMenu /></div>
       </header>
       <div className="main-content">
         {!boot && load.loading && <Notice>작업실을 불러오는 중…</Notice>}

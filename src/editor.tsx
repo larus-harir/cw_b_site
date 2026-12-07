@@ -5,13 +5,11 @@ import { books } from '../shared/scripture';
 import type { Bootstrap, PhotoFile, RecordInput, SiteRecord, Visibility } from '../shared/types';
 import { assetUrl, dateLabel, download, fetchChecked, json, listPath, message, owner, recordInput, RequestError, request, useLoad, type RecordPage } from './client';
 import { Empty, Notice, RecordList, RecordPicker } from './components';
+import { clearDraft, draftKey, ownsDraft, readDraft, type Draft, type WorkDraft } from './drafts';
 import { imageBlob, metadata, uploadFile } from './images';
 import { Prose } from './markdown';
 import { editUrl, newUrl, route } from './navigation';
 
-const draftPrefix = 'cw_b_site:draft:';
-type WorkDraft = { id: string; creator: string };
-type Draft = { value: RecordInput; version: number | null; work?: WorkDraft };
 type Scope = 'private' | Visibility;
 const requiredRelations = ['review:work_id','goal_log:goal_id','entry:tracker_id','space_entry:space_id'];
 function initialRecord(kind: Kind, params: URLSearchParams, boot: Bootstrap): RecordInput {
@@ -42,15 +40,11 @@ function comparable(input: RecordInput) {
     tags: [...new Set(input.tags.map(tag => tag.trim().normalize()))].sort(), links: [...input.links].sort() });
 }
 
-function readDraft(key: string): Draft | undefined {
-  try { const saved = localStorage.getItem(key); return saved ? JSON.parse(saved) : undefined; }
-  catch { return undefined; }
-}
-function clearDraft(key: string) { try { localStorage.removeItem(key); } catch { /* Storage may be unavailable. */ } }
-
 function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord; create: () => RecordInput }) {
-  const draftKey = useRef(draftPrefix + (server?.id ?? window.location.search));
-  const [local] = useState(() => readDraft(draftKey.current));
+  const params = new URLSearchParams(location.search);
+  const [stored] = useState(() => readDraft(draftKey(server?.id, params.get('draft'))));
+  const local = stored?.value;
+  const draftStorage = useRef({ key: stored?.key, raw: stored?.raw, protected: Boolean(stored) });
   const [record, setRecord] = useState<RecordInput>(() => local?.value ?? (server ? recordInput(server) : create()));
   const [saved, setSaved] = useState(server);
   const [assets, setAssets] = useState<PhotoFile[]>(server?.assets ?? []);
@@ -81,8 +75,7 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
   const retryCount = useRef(0);
   const mounted = useRef(true);
   const history = useLoad<{ version: number; created_at: string }[]>(showHistory && saved ? owner + '/records/' + record.id + '/history' : undefined);
-  const childRecords = useLoad<RecordPage>(saved && ['study_project','source','work','goal','tracker','space','project'].includes(saved.kind)
-    ? listPath({ parent: saved.id, limit: 20 }) : undefined);
+  const childRecords = useLoad<RecordPage>(saved && !saved.deleted_at ? listPath({ parent: saved.id, limit: 8 }) : undefined);
   const definition = catalog[record.kind];
   const workRecord = useLoad<SiteRecord>(record.kind === 'review' && record.details.work_id ? owner + '/records/' + record.details.work_id : undefined);
   const publishSources = useLoad<{ images: PhotoFile[] }>(saved && record.kind === 'album' && scope !== 'private'
@@ -96,8 +89,35 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
     : /책|문학/.test(selectedWorkType) ? '저자' : /공연/.test(selectedWorkType) ? '공연자' : /전시/.test(selectedWorkType) ? '작가' : '창작자';
 
   function persistDraft() {
-    try { localStorage.setItem(draftKey.current, JSON.stringify({ value: current.current, version: savedVersion.current, work: workCurrent.current })); }
-    catch { setError('이 브라우저에서 임시 초안을 저장할 수 없습니다. 화면을 닫기 전에 저장해 주세요.'); }
+    const currentStorage = draftStorage.current;
+    try {
+      const token = new URLSearchParams(location.search).get('draft');
+      const savedId = savedVersion.current !== null ? current.current.id : undefined;
+      const routeKey = token ? draftKey(savedId, token) : undefined;
+      const appOwnsKey = routeKey && currentStorage.key === routeKey && ownsDraft(routeKey, currentStorage.raw);
+      const nextToken = appOwnsKey ? token : crypto.randomUUID();
+      const nextKey = draftKey(savedId, nextToken);
+      const draft: Draft = { value: current.current, version: savedVersion.current, work: workCurrent.current, updatedAt: new Date().toISOString() };
+      const raw = JSON.stringify(draft);
+      localStorage.setItem(nextKey, raw);
+      if (currentStorage.key && currentStorage.key !== nextKey) clearDraft(currentStorage.key, currentStorage.raw);
+      draftStorage.current = { key: nextKey, raw, protected: true };
+      if (!appOwnsKey) {
+        const path = savedId ? editUrl(savedId) + '?draft=' + nextToken : newUrl(current.current.kind, { draft: nextToken! });
+        window.history.replaceState(window.history.state, '', path);
+      }
+      return true;
+    } catch {
+      draftStorage.current.protected = false;
+      setError('이 브라우저에서 임시 초안을 저장할 수 없습니다. 화면을 닫기 전에 저장해 주세요.');
+      return false;
+    }
+  }
+
+  function releaseDraft() {
+    const { key, raw } = draftStorage.current;
+    if (key) clearDraft(key, raw);
+    draftStorage.current = { key: undefined, raw: undefined, protected: false };
   }
 
   function update(patch: Partial<RecordInput>) {
@@ -118,7 +138,7 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
     if (conflict || saved?.deleted_at || !changed.current) return Promise.resolve(saved);
     const draft = current.current;
     const companion = workCurrent.current;
-    if (companion && !explicit) { setStatus('이 기기에 초안 보관'); return Promise.resolve(undefined); }
+    if (companion && !explicit) { setStatus(draftStorage.current.protected ? '이 기기에 초안 보관' : '초안 저장 실패'); return Promise.resolve(undefined); }
     const snapshot = companion ? { ...draft, details: { ...draft.details, work_id: companion.id } } : draft;
     if ((companion && !snapshot.title.trim()) || (snapshot.kind === 'goal' && !snapshot.title.trim()) ||
       (snapshot.kind === 'study_note' && !snapshot.title.trim() && !snapshot.details.project_id && !snapshot.details.topic) || (['goal','reflection'].includes(snapshot.kind) && snapshot.year === null) ||
@@ -154,14 +174,11 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
         current.current = next;
         setRecord(next);
         setAssets(files => [...new Map([...result.assets, ...files].map(file => [file.id, file])).values()]);
-        const previousDraftKey = draftKey.current;
-        draftKey.current = draftPrefix + snapshot.id;
-        clearDraft(previousDraftKey);
-        if (location.pathname === '/app/new') window.history.replaceState(null, '', editUrl(result.id));
         if (latest === draft) {
           changed.current = false;
           setStatus('저장 완료');
-          clearDraft(draftKey.current);
+          releaseDraft();
+          window.history.replaceState(window.history.state, '', editUrl(result.id));
         } else {
           persistDraft();
           setStatus('저장 대기');
@@ -186,7 +203,7 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
   useEffect(() => {
     mounted.current = true;
     const onUnload = (event: BeforeUnloadEvent) => {
-      if (changed.current) { event.preventDefault(); event.returnValue = ''; }
+      if (changed.current && !draftStorage.current.protected) { event.preventDefault(); event.returnValue = ''; }
     };
     window.addEventListener('beforeunload', onUnload);
     return () => { mounted.current = false; clearTimeout(timer.current); window.removeEventListener('beforeunload', onUnload); };
@@ -203,7 +220,8 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
       const latest = await request<SiteRecord>(owner + '/records/' + record.id);
       if (!confirm('현재 초안을 내려받고 최신 서버 기록을 불러올까요?')) return;
       download(new Blob([JSON.stringify(current.current, null, 2)], { type: 'application/json' }), 'local-draft.json');
-      clearDraft(draftKey.current);
+      releaseDraft();
+      window.history.replaceState(window.history.state, '', editUrl(record.id));
       current.current = recordInput(latest);
       savedVersion.current = latest.version;
       changed.current = false;
@@ -236,7 +254,7 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
       const item = changed.current ? await save() : saved;
       if (!item || changed.current || conflict) return;
       await request(owner + '/records/' + record.id + '/deletion', json('POST', { action, version: item.version }));
-      clearDraft(draftKey.current);
+      releaseDraft();
       location.href = action === 'trash' || action === 'purge' ? route('trash') : editUrl(record.id);
     } catch (cause) { setError(message(cause)); }
   }
@@ -468,10 +486,12 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
             onChange={event => setApproveGoal(event.target.checked)} />이 목표의 제목과 메모를 공개하는 데 동의합니다.</label>}
         </details>
       </section>}
-      {saved && childrenKinds[record.kind] && <section className="editor-panel editor-children">
+      {saved && (childrenKinds[record.kind] || childRecords.data?.items.length) && <section className="editor-panel editor-children">
+        <h2>이어진 기록</h2>
         <div className="field-line">{childrenKinds[record.kind]?.map(([kind, field]) => <a className="button secondary" key={kind}
           href={newUrl(kind, { [field]: record.id, year: record.year ?? undefined })}>{catalog[kind].label} 추가</a>)}</div>
         {!!childRecords.data?.items.length && <RecordList items={childRecords.data.items} />}
+        {childRecords.data?.next != null && <a className="text-link" href={route('search?parent=' + record.id)}>연결된 기록 모두 보기</a>}
       </section>}
       <details className="editor-details"><summary>세부 설정 및 기록 관리</summary>
         <div className="form-grid">

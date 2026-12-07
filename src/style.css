@@ -278,7 +278,15 @@ textarea.editor-body { font-size: 16px; }
 .month-grid { display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); gap: 3px; margin: 8px 0 14px; }
 .month-grid .weekday { padding: 5px 0; font-size: 12px; font-weight: 650; text-align: center; color: var(--text-secondary); }
 .month-grid button { display: grid; grid-template-rows: 1fr auto; justify-items: center; align-content: center; gap: 2px; padding: 3px 1px; min-height: clamp(44px, 7vw, 77px); }
-.month-grid button[aria-pressed="true"] { background: var(--accent-subtle); border: 2px solid var(--accent-strong); font-weight: 700; }
+.month-grid [data-weekend="saturday"] { color: var(--calendar-saturday); }
+.month-grid [data-weekend="sunday"] { color: var(--calendar-sunday); }
+.month-grid button[aria-pressed="true"],
+.month-grid button[aria-pressed="true"] small { color: var(--calendar-selected-text); }
+.month-grid button[aria-pressed="true"] {
+  background: var(--calendar-selected);
+  border: 2px solid var(--calendar-selected-border);
+  font-weight: 750;
+}
 .month-grid button[aria-current="date"] span { text-decoration: underline; text-underline-offset: .2em; }
 .month-grid button small, .month-grid .other-month { color: var(--text-secondary); }
 .mini-month button { min-height: 38px; }
@@ -302,3 +310,28 @@ textarea.editor-body { font-size: 16px; }
   .mini-month button { min-height: 34px; }
   .public-header-actions { gap: 8px; }
 }
+
+.dashboard-layout { margin-block: 6px 12px; text-align: end; }
+.dashboard-layout > button { color: var(--link); }
+.dashboard-layout > span { margin-inline-start: 9px; }
+.dashboard-layout fieldset { text-align: start; min-width: 0; max-width: 640px; margin-inline-start: auto; }
+.home-layout-fields { margin-block-end: 12px; }
+.home-layout-fields .checkbox { margin-inline-end: auto; }
+
+.capture-menu { width: min(440px, calc(100% - 28px)); padding: 0; margin: auto; border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface); color: var(--text-primary); }
+.capture-menu::backdrop { background: var(--overlay); }
+.capture-content { padding: 16px; }
+.capture-content ul, .device-drafts ul { margin: 0; padding: 0; list-style: none; }
+.capture-content ul { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; }
+.capture-content li > a { min-height: var(--control-height); display: flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); font-weight: 650; }
+.capture-content li > a:hover { background: var(--surface-subtle); }
+.device-drafts { margin-top: 12px; border-bottom: 1px solid var(--border); }
+.device-drafts summary { padding-block: 10px; color: var(--heading); font-weight: 650; cursor: pointer; }
+.device-drafts summary span { margin-inline-start: 4px; color: var(--text-secondary); }
+.device-drafts li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-block: 6px; border-top: 1px solid var(--border); }
+.device-drafts li a { min-width: 0; }
+.device-drafts li small { display: block; color: var(--text-secondary); }
+.device-drafts li button { flex: none; color: var(--link); }
+.record-text .record-excerpt { color: var(--text-primary); font-size: 13px; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.filter-dates { display: flex; min-width: 0; flex: 1 1 240px; gap: 8px; }
+.filter-dates label { flex: 1; min-width: 0; font-size: 13px; }
