@@ -1,0 +1,2 @@
+# Only read by Wrangler locally. Use only a loopback listener.
+LOCAL_OWNER=true
