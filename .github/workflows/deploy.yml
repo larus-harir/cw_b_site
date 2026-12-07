@@ -6,6 +6,10 @@ on:
         description: Prepare D1 and R2 without deploying the Worker
         type: boolean
         default: false
+      backup_before:
+        description: Verify a private D1 snapshot before migrating or deploying
+        type: boolean
+        default: false
       verify_backup:
         description: Verify a real production D1 backup in R2
         type: boolean
@@ -35,6 +39,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CW_PREPARE_ONLY: ${{ inputs.prepare_only }}
+          CW_BACKUP_BEFORE: ${{ inputs.backup_before }}
           CW_D1_ID: ${{ vars.CW_D1_ID }}
           CW_R2_BUCKET: ${{ vars.CW_R2_BUCKET }}
           CW_HOST: ${{ vars.CW_HOST }}
