@@ -6,6 +6,7 @@ import { authenticationOptions, logoutPasskey, passkeyState, registerPasskey, re
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { ZodError, z } from 'zod';
+import { publicCategories } from '../shared/public-feed';
 import { homeSections, spaces } from '../shared/catalog';
 import type { RecordInput } from '../shared/types';
 import { backupAuthorized, isOwner, sameOrigin, type Env } from './auth';
@@ -125,10 +126,19 @@ app.put('/api/owner/settings/home', bounded(7000), async c => {
   await c.env.DB.prepare('UPDATE settings SET sections=? WHERE singleton=1').bind(sections).run();
   return c.json({ ok: true });
 });
+app.put('/api/owner/settings/year', bounded(2000), async c => {
+  const value = z.object({ year }).parse(await json(c));
+  await c.env.DB.prepare('UPDATE settings SET focus_year=? WHERE singleton=1').bind(value.year).run();
+  return c.json({ ok: true });
+});
+const publicHome = z.object({
+  categories: z.array(z.enum(Object.keys(publicCategories))).max(Object.keys(publicCategories).length),
+  introduction: z.string().trim().max(240), showEmpty: z.boolean(),
+}).transform(value => JSON.stringify({ ...value, categories: [...new Set(value.categories)] }));
 app.put('/api/owner/settings', bounded(7000), async c => {
-  const value = z.object({ sections: homeLayout, publicEnabled: z.boolean() }).parse(await json(c));
-  await c.env.DB.prepare('UPDATE settings SET sections=?,public_enabled=? WHERE singleton=1')
-    .bind(value.sections, Number(value.publicEnabled)).run();
+  const value = z.object({ sections: homeLayout, publicEnabled: z.boolean(), publicHome: publicHome.optional() }).parse(await json(c));
+  await c.env.DB.prepare('UPDATE settings SET sections=?,public_enabled=?,public_home=coalesce(?,public_home) WHERE singleton=1')
+    .bind(value.sections, Number(value.publicEnabled), value.publicHome ?? null).run();
   return c.json({ ok: true });
 });
 app.post('/api/owner/categories', bounded(3000), async c => {
@@ -161,7 +171,7 @@ app.post('/api/owner/files', bounded(originalLimit + thumbnailLimit + 32_768), a
 app.get('/api/owner/files/:id', c => assetResponse(c.env, pathId(c), c.req.query('thumb') === '1'));
 app.get('/api/owner/metrics', async c => {
   const selected = c.req.query('year') || null;
-  const [goals, scripture] = await Promise.all([
+  const [goals, scripture, categories] = await Promise.all([
     c.env.DB.prepare(`SELECT count(*) AS total,
       coalesce(sum(status IS NULL OR status NOT IN ('보류','취소')),0) AS active,
       coalesce(sum(status='완료'),0) AS complete,
@@ -173,8 +183,11 @@ app.get('/api/owner/metrics', async c => {
     c.env.DB.prepare(`SELECT count(*) AS count FROM (SELECT DISTINCT book,chapter FROM scripture_progress sp
       JOIN records r ON r.id=sp.record_id WHERE r.deleted_at IS NULL AND (? IS NULL OR r.year=?))`)
       .bind(selected, selected).first<number>('count'),
+    c.env.DB.prepare(`SELECT c.id,c.name,count(*) AS count FROM records r JOIN categories c ON c.id=r.category_id
+      WHERE r.kind='goal' AND r.deleted_at IS NULL AND r.year=?
+      GROUP BY c.id,c.name ORDER BY c.name`).bind(selected).all<{ id: string; name: string; count: number }>(),
   ]);
-  return c.json({ goals, scripture });
+  return c.json({ goals, scripture, categories: categories.results });
 });
 app.get('/api/owner/trends', async c => {
   const selected = c.req.query('year') || null;
@@ -207,7 +220,7 @@ app.get('/api/owner/records/:id/publication/sources', async c => {
 app.post('/api/owner/records/:id/publication', bounded(publicationLimit), async c =>
   c.json(await publish(c.env, pathId(c), await c.req.formData())));
 app.delete('/api/owner/records/:id/publication', async c => {
-  await c.env.DB.prepare('DELETE FROM publications WHERE record_id=?').bind(pathId(c)).run();
+  await c.env.DB.prepare('DELETE FROM publications WHERE record_id=? AND restricted_at IS NULL').bind(pathId(c)).run();
   return c.json({ ok: true });
 });
 app.get('/api/public', async c => c.json(await listPublications(c.env.DB, new URL(c.req.url).searchParams)));

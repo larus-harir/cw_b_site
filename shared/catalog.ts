@@ -49,7 +49,7 @@ export const catalog: Record<Kind, Definition> = {
     field('album_type', '구성', 'select', { options: ['앨범', '촬영 프로젝트', '사진집'] }),
     field('cover_id', '표지 사진', 'relation', { relation: 'photo' }),
   ] },
-  goal: { publish: true, space: 'yearly', label: '목표', table: 'goals', fields: [
+  goal: { space: 'yearly', label: '목표', table: 'goals', fields: [
     field('status', '상태', 'select', { options: statuses }), field('method', '측정 방식', 'select', { options: ['체크', '수치'] }),
     field('current', '현재 수치', 'number'), field('target', '목표 수치', 'number', { min: 0.01 }),
     field('progress', '수동 진행률 (%)', 'number', { min: 0, max: 100 }), field('position', '표시 순서', 'number', { min: 0 }),
@@ -77,7 +77,7 @@ export const catalog: Record<Kind, Definition> = {
   space: { space: 'spaces', label: '사용자 정의 공간', table: 'spaces', fields: [
     field('icon', '공간 아이콘 (이모지 등)'), field('show_home', '홈에 표시', 'select', { options: ['표시', '숨김'] }),
   ] },
-  space_entry: { publish: true, space: 'spaces', label: '공간 기록', table: 'space_entries', fields: [
+  space_entry: { space: 'spaces', label: '공간 기록', table: 'space_entries', fields: [
     field('space_id', '공간', 'relation', { relation: 'space' }),
   ] },
 };

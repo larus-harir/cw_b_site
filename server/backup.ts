@@ -108,6 +108,14 @@ export async function decodeBundle(env: Env, bytes: Uint8Array<ArrayBuffer>) {
   // Version 1 exports from before the feed/calendar migration lack these additive tables.
   if (addedTables.every(table => !Object.hasOwn(data, table))) for (const table of addedTables) data[table] = [];
   if (Object.keys(data).length !== tables.length || tables.some(table => !Object.hasOwn(data, table))) throw new InputError('백업 스키마 버전을 확인해 주세요.');
+  // These nullable columns were added after the original ZIP format was released.
+  for (const row of data.settings) {
+    if (!Object.hasOwn(row, 'public_home')) row.public_home = null;
+    if (!Object.hasOwn(row, 'focus_year')) row.focus_year = null;
+  }
+  for (const row of data.publications) {
+    if (!Object.hasOwn(row, 'restricted_at')) row.restricted_at = null;
+  }
   const schema = await env.DB.batch<{ name: string }>(tables.map(table => env.DB.prepare(`PRAGMA table_info(${table})`)));
   const columns = schema.map(result => result.results.map(column => column.name));
   tables.forEach((table, index) => {
@@ -184,11 +192,16 @@ export async function restoreBundle(env: Env, bytes: Uint8Array<ArrayBuffer>, co
       }
       if (rows.length) statements.push(env.DB.prepare(query).bind('[' + rows.join(',') + ']'));
     });
+    statements.push(env.DB.prepare(`UPDATE publications SET restricted_at=? WHERE restricted_at IS NULL AND NOT EXISTS (
+      SELECT 1 FROM records r LEFT JOIN publication_details d ON d.slug=publications.slug
+      WHERE r.id=publications.record_id AND r.deleted_at IS NULL
+        AND r.kind IN ('writing','review','photo','album','study_project','study_note')
+        AND r.kind=coalesce(d.kind,publications.kind))`).bind(created()));
     // Restore already carries the initial data. Adopt its migration on a schema-only target.
     statements.push(
       env.DB.prepare(`CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)`),
-      env.DB.prepare(`INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0001_records.sql'),('0002_initial_data.sql')`),
+      env.DB.prepare(`INSERT OR IGNORE INTO d1_migrations(name) VALUES ('0001_records.sql'),('0002_initial_data.sql'),('0007_public_boundary_and_dashboard.sql')`),
       env.DB.prepare(`INSERT OR IGNORE INTO d1_migrations(name)
         SELECT '0003_passkeys.sql' WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE name='owner_passkeys')
         UNION ALL SELECT '0004_publication_cleanup.sql' WHERE EXISTS (SELECT 1 FROM sqlite_schema WHERE name='publication_cleanup')

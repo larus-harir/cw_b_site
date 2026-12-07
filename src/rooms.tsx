@@ -5,6 +5,7 @@ import type { Bootstrap, RecordInput, RecordSummary } from '../shared/types';
 import { dateLabel, json, listPath, message, owner, request, useLoad, type RecordPage } from './client';
 import { Empty, Notice, Pagination, RecordList, RecordPicker, RecordVisibility } from './components';
 import { metadata, uploadFile } from './images';
+import { dashboardYear, rememberGoalYear } from './goal-navigation';
 import { newUrl } from './navigation';
 
 export function Room({ name, boot }: { name: Space | 'search' | 'trash'; boot: Bootstrap }) {
@@ -17,7 +18,9 @@ export function Room({ name, boot }: { name: Space | 'search' | 'trash'; boot: B
     const choice = params.get('kind') as Kind;
     return kinds.includes(choice) ? choice : '';
   });
-  const [year, setYear] = useState(params.get('year') ?? (room === 'yearly' ? String(seoulYear()) : ''));
+  const [year, setYear] = useState(params.get('year') ?? (room === 'yearly' ? String(dashboardYear(boot)) : ''));
+  const [activityYear, setActivityYear] = useState(/^\d{4}$/.test(params.get('activityYear') ?? '') ? params.get('activityYear')! : '');
+  const [yearBusy, setYearBusy] = useState(false);
   const [yearInput, setYearInput] = useState(String(seoulYear()));
   const [localYears, setLocalYears] = useState(boot.years);
   const [query, setQuery] = useState(params.get('q') ?? '');
@@ -36,7 +39,7 @@ export function Room({ name, boot }: { name: Space | 'search' | 'trash'; boot: B
   const [bulkBusy, setBulkBusy] = useState(false);
   const [favorite, setFavorite] = useState(params.get('favorite') === '1');
   const yearContext = room === 'yearly' && localYears.includes(Number(year)) ? Number(year) : undefined;
-  const filters = { kind, space: isSearch ? scope : '', year, q: query, tag, category, sort, state, equipment, offset, parent, from, to, favorite: favorite ? 1 : undefined };
+  const filters = { kind, space: isSearch ? scope : '', year, activityYear, q: query, tag, category, sort, state, equipment, offset, parent, from, to, favorite: favorite ? 1 : undefined };
   const filterUrl = listPath({ ...filters, offset: offset || undefined }).split('?')[1];
   useEffect(() => {
     if (isSearch) window.history.replaceState(window.history.state, '', location.pathname + (filterUrl ? '?' + filterUrl : ''));
@@ -51,12 +54,24 @@ export function Room({ name, boot }: { name: Space | 'search' | 'trash'; boot: B
   const title = room === 'personal' ? '보관된 개인 관리' : room ? spaces[room][1] : name === 'search' ? '통합 검색' : '휴지통';
   const filter = (setter: (value: string) => void, value: string) => { setter(value); setOffset(0); };
 
+  async function chooseYear(number: number) {
+    setYearBusy(true); setError('');
+    try {
+      await rememberGoalYear(number);
+      const search = new URLSearchParams(location.search);
+      search.set('year', String(number));
+      window.history.replaceState(window.history.state, '', location.pathname + '?' + search);
+      filter(setYear, String(number));
+    } catch (cause) { setError(message(cause)); }
+    finally { setYearBusy(false); }
+  }
+
   async function addYear() {
     try {
       const number = Number(yearInput);
       await request(owner + '/years', json('POST', { year: number }));
       setLocalYears(list => [...new Set([number, ...list])].sort((a, b) => b - a));
-      setYear(String(number)); setOffset(0); setError('');
+      await chooseYear(number);
     } catch (cause) { setError(message(cause)); }
   }
   async function bulkUpload(files: FileList) {
@@ -97,11 +112,11 @@ export function Room({ name, boot }: { name: Space | 'search' | 'trash'; boot: B
     {notice && <Notice tone="success">{notice}</Notice>}
     {room === 'yearly' && <section className="context-panel">
       <div className="section-head"><h2>연도 관리</h2><div className="field-line"><input type="number" min="1900" max="9999" aria-label="추가할 연도" value={yearInput} onChange={event => setYearInput(event.target.value)} />
-        <button onClick={() => void addYear()}>연도 추가</button></div></div>
+        <button disabled={yearBusy} onClick={() => void addYear()}>연도 추가</button></div></div>
       <div className="tabs" aria-label="연도 선택">{[...new Set([seoulYear(), ...localYears])].sort((a,b) => b-a).map(number =>
-        <button type="button" key={number} aria-pressed={year === String(number)} onClick={() => filter(setYear, String(number))}>{number}년</button>)}</div>
+        <button type="button" key={number} aria-pressed={year === String(number)} disabled={yearBusy} onClick={() => void chooseYear(number)}>{number}년</button>)}</div>
       {!yearContext && <p className="muted">이 연도는 아직 등록되지 않았습니다. 연도 추가로 시작할 수 있습니다.</p>}
-      {stats.data && <><div className="year-summary"><strong>{stats.data.goals.progress}%</strong><span>{stats.data.goals.complete} / {stats.data.goals.active} 완료</span></div>
+      {stats.data && <><div className="year-summary"><strong>{stats.data.goals.progress}%</strong><span>전체 {stats.data.goals.total}개 · 완료 {stats.data.goals.complete}개</span></div>
         <progress aria-label="연간 진행률" value={stats.data.goals.progress} max={100} /><p className="muted">진행률은 목표별 진행률의 평균입니다. 보류 및 취소 목표는 평균과 완료 수에서 제외됩니다.</p></>}
     </section>}
     {room === 'personal' && <section className="context-panel"><p className="muted">건강, 재정 및 읽기 기록 보관함입니다. 앞으로의 목표는 연간 목표에 기록할 수 있습니다.</p>
@@ -113,6 +128,8 @@ export function Room({ name, boot }: { name: Space | 'search' | 'trash'; boot: B
       {trends.data?.map(tracker => <Trend key={tracker.id} tracker={tracker} />)}
     </section>}
     <section className="filters">
+      {activityYear && <div className="field-line"><strong>{activityYear}년 관련 기록</strong>
+        <button onClick={() => filter(setActivityYear, '')}>연도 범위 해제</button></div>}
       {!isSearch && kinds.length > 1 && <div className="tabs" aria-label="기록 유형"><button aria-pressed={!kind} onClick={() => { setKind(''); setOffset(0); }}>전체</button>
         {kinds.map(item => <button aria-pressed={kind === item} key={item} onClick={() => { setKind(item); setOffset(0); }}>{catalog[item].label}</button>)}</div>}
       <div className="filter-row">

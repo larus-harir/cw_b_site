@@ -1,3 +1,4 @@
+import { publicHomeFromJSON } from '../shared/public-feed';
 import { catalog, kindList, seoulDate, spaces, type Space } from '../shared/catalog';
 import type { Bootstrap, Category, Detail, PhotoFile, RecordInput, RecordSummary, SiteRecord } from '../shared/types';
 import { InputError } from './validation';
@@ -39,7 +40,7 @@ export async function getRecord(db: D1Database, id: string): Promise<SiteRecord>
     (SELECT json_object('slug',slug,'visibility',visibility,'published_at',published_at,
       'legacyImage', image_key IS NOT NULL,
       'images',(SELECT json_group_array(asset_id) FROM
-        (SELECT asset_id FROM publication_images WHERE slug=publications.slug ORDER BY position))) FROM publications WHERE record_id = r.id) AS publication
+        (SELECT asset_id FROM publication_images WHERE slug=publications.slug ORDER BY position))) FROM publications WHERE record_id = r.id AND restricted_at IS NULL) AS publication
     FROM records r WHERE r.id = ?`).bind(id).first<Row & { files: string; links: string; album: string; publication: string | null }>();
   if (!row) throw new InputError('기록을 찾을 수 없습니다.', 404);
   return { ...summary(row), created_at: row.created_at, links: JSON.parse(row.links), album: JSON.parse(row.album),
@@ -63,6 +64,11 @@ export async function listRecords(db: D1Database, query: URLSearchParams) {
   for (const [name, column] of [['year', 'year'], ['category', 'category_id']]) {
     const value = query.get(name);
     if (value) { where.push(`r.${column} = ?`); args.push(value); }
+  }
+  const activityYear = query.get('activityYear');
+  if (activityYear && /^\d{4}$/.test(activityYear)) {
+    where.push("coalesce(r.year, cast(substr(coalesce(r.happened_on,date(r.created_at,'+9 hours')),1,4) AS INTEGER)) = ?");
+    args.push(Number(activityYear));
   }
   const search = query.get('q')?.normalize().trim().slice(0, 120) ?? '';
   const terms = search.split(/\s+/).filter(Boolean).slice(0, 8);
@@ -117,7 +123,7 @@ export async function listRecords(db: D1Database, query: URLSearchParams) {
     ? " , (SELECT substr(r.body,max(1,instr(lower(r.body),lower(?))-36),150)) AS snippet"
     : '';
   const { results } = await db.prepare(`${baseQuery.replace('r.*', 'r.id,r.kind,r.title,substr(r.body,1,300) AS body,r.year,r.category_id,r.happened_on,r.pinned,r.favorite,r.version,r.created_at,r.updated_at,r.deleted_at')}${snippet},
-    (SELECT visibility FROM publications WHERE record_id=r.id) AS publication_visibility,
+    (SELECT visibility FROM publications WHERE record_id=r.id AND restricted_at IS NULL) AS publication_visibility,
     (SELECT 1-public_enabled FROM settings WHERE singleton=1) AS publication_paused
     FROM records r WHERE ${where.join(' AND ')} ORDER BY ${sort} LIMIT ? OFFSET ?`)
     .bind(...(terms.length ? [terms[0]] : []), ...args, limit + 1, offset).all<Row>();
@@ -240,16 +246,19 @@ export async function setDeleted(db: D1Database, id: string, version: number, ac
       UNION ${affected.join(' UNION ')})`).bind(id, now),
   ] : [];
   await runGuarded(db, [...dependentUpdates, write, ...changed(db), ...(action === 'trash'
-    ? [db.prepare('DELETE FROM publications WHERE record_id=?').bind(id)] : [])]);
+    ? [db.prepare('DELETE FROM publications WHERE record_id=? AND restricted_at IS NULL').bind(id)] : [])]);
 }
 
 export async function bootstrap(db: D1Database): Promise<Omit<Bootstrap, 'authMode'>> {
-  const [settings, years, categories, tags] = await db.batch<Record<string, unknown>>([
+  const [settings, years, categories, tags, goalYears] = await db.batch<Record<string, unknown>>([
     db.prepare('SELECT * FROM settings WHERE singleton=1'), db.prepare('SELECT year FROM years ORDER BY year DESC'),
     db.prepare('SELECT * FROM categories ORDER BY name'), db.prepare('SELECT name FROM tags ORDER BY name'),
+    db.prepare("SELECT DISTINCT year FROM records WHERE kind='goal' AND deleted_at IS NULL AND year IS NOT NULL ORDER BY year"),
   ]);
-  const values = settings.results[0] as { sections: string; public_enabled: number };
-  return { settings: { sections: JSON.parse(values.sections), publicEnabled: Boolean(values.public_enabled) },
+  const values = settings.results[0] as { sections: string; public_enabled: number; public_home: string | null; focus_year: number | null };
+  return { settings: { sections: JSON.parse(values.sections), publicEnabled: Boolean(values.public_enabled),
+    publicHome: publicHomeFromJSON(values.public_home), focusYear: values.focus_year },
+    goalYears: goalYears.results.map(row => Number(row.year)),
     years: years.results.map(row => Number(row.year)), categories: categories.results as Category[], tags: tags.results.map(row => String(row.name)) };
 }
 

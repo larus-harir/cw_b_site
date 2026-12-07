@@ -58,7 +58,7 @@ def write_import(db, tables, destination):
 
 
 migrations = Path(__file__).resolve().parent.parent / "migrations"
-extra_schemas = ("0003_passkeys.sql", "0004_publication_cleanup.sql", "0005_r2_usage.sql", "0006_feed_calendar.sql")
+extra_schemas = ("0003_passkeys.sql", "0004_publication_cleanup.sql", "0005_r2_usage.sql", "0006_feed_calendar.sql", "0007_public_boundary_and_dashboard.sql")
 new_tables = {"publication_details", "publication_images", "calendar_events"}
 
 
@@ -79,10 +79,18 @@ def restore_records(db, data):
         cols = [row[1] for row in db.execute(f'PRAGMA table_info("{table}")')]
         sql = f'INSERT INTO "{table}" (' + ",".join(f'"{col}"' for col in cols) + ") VALUES (" + ",".join("?" for _ in cols) + ")"
         for row in rows:
+            for column in {"settings": ("public_home", "focus_year"), "publications": ("restricted_at",)}.get(table, ()):
+                row.setdefault(column, None)
             if set(row) != set(cols):
                 raise ValueError("DB 열 불일치")
             db.execute(sql, [row[col] for col in cols])
     db.execute("UPDATE settings SET public_enabled=0")
+    db.execute("""UPDATE publications SET restricted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+        WHERE restricted_at IS NULL AND NOT EXISTS(
+            SELECT 1 FROM records r LEFT JOIN publication_details d ON d.slug=publications.slug
+            WHERE r.id=publications.record_id AND r.deleted_at IS NULL
+              AND r.kind IN ('writing','review','photo','album','study_project','study_note')
+              AND r.kind=coalesce(d.kind,publications.kind))""")
     if db.execute("PRAGMA foreign_key_check").fetchall():
         raise ValueError("외래 키 검증 실패")
 

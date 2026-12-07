@@ -66,7 +66,6 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
   const [chosenPhotos, setChosenPhotos] = useState<string[] | undefined>(server?.publication ? server.publication.images ?? [] : undefined);
   const [fieldError, setFieldError] = useState<FieldIssue>();
   const [keepLegacy, setKeepLegacy] = useState(Boolean(server?.publication?.legacyImage));
-  const [approveGoal, setApproveGoal] = useState(false);
   const [publicBusy, setPublicBusy] = useState(false);
   const [move, setMove] = useState<Kind | ''>('');
   const current = useRef(record);
@@ -94,8 +93,7 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
   const needsPhoto = record.kind === 'photo' && !selectedPhotos.length && !keepLegacy;
   const publishIssue: FieldIssue | undefined = publishing && !publicationPhotosLoading && needsPhoto
     ? { field: imageChoices.length ? 'public-images' : 'attachment-upload', message: imageChoices.length ? '공개할 사진을 한 장 이상 선택해 주세요.' : '게시할 사진을 먼저 첨부해 주세요.' }
-    : publishing && record.kind === 'goal' && !approveGoal ? { field: 'publish-confirm', message: '게시할 목표의 제목과 메모를 확인해 주세요.' }
-      : undefined;
+    : undefined;
   const selectedWorkType = boot.categories.find(category => category.id === (workRecord.data?.category_id ?? record.category_id))?.name ?? '';
   const creatorLabel = /음악|앨범/.test(selectedWorkType) ? '아티스트' : /영화|드라마/.test(selectedWorkType) ? '감독'
     : /책|문학/.test(selectedWorkType) ? '저자' : /공연/.test(selectedWorkType) ? '공연자' : /전시/.test(selectedWorkType) ? '작가' : '창작자';
@@ -458,6 +456,9 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
           onClick={saveOriginal}>원본만 저장</button>}
       </div>
     </div>
+    {!focus && saved && record.year && (record.kind === 'goal' || record.kind === 'reflection') &&
+      <AnnualLinks year={record.year} id={saved.id} goal={record.kind === 'goal'}
+        category={boot.categories.find(category => category.id === record.category_id)?.name ?? ''} />}
     {!focus && <details className="record-more">
       <summary><MoreHorizontal size={18} aria-hidden />더보기</summary>
       <div className="record-more-panel">
@@ -528,15 +529,13 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
       {publication?.legacyImage && !selectedPhotos.length && <label className="checkbox">
         <input type="checkbox" checked={keepLegacy} disabled={publicBusy} onChange={event => { setKeepLegacy(event.target.checked); setFieldError(undefined); }} />기존 공개 이미지 유지
       </label>}
-      <details className="editor-details publication-preview" open={record.kind === 'goal' ? true : undefined}>
+      <details className="editor-details publication-preview">
         <summary>본문 미리보기</summary><div className="public-preview">
           <h3>{record.title || workRecord.data?.title || String(record.details.topic ?? '') || '제목 없음'}</h3>
           {(workDraft?.creator || workRecord.data?.details.creator) && <p>{workDraft?.creator || workRecord.data?.details.creator}</p>}
           <Prose publicMode text={record.body} />
         </div>
       </details>
-      {record.kind === 'goal' && <label className="checkbox"><input id="editor-publish-confirm" type="checkbox" checked={approveGoal} aria-invalid={invalid('publish-confirm')}
-        onChange={event => { setApproveGoal(event.target.checked); setFieldError(undefined); }} />이 목표의 제목과 메모를 공개합니다.</label>}
     </section>}
     {record.kind === 'review' && !saved && <div className="field-line">
       <button aria-pressed={Boolean(workDraft)} disabled={publicBusy} onClick={() => {
@@ -624,4 +623,16 @@ function Linked({ id, remove, reorder }: { id: string; remove: () => void; reord
       <button className="icon-button" aria-label="아래로 이동" disabled={reorder.last} onClick={reorder.down}><ArrowDown size={15} /></button></>}
     <button className="icon-button" aria-label="연결 해제" onClick={remove}><X size={15} /></button>
   </div>;
+}
+
+function AnnualLinks({ year, id, goal, category }: { year: number; id: string; goal: boolean; category: string }) {
+  const filter = 'search?activityYear=' + year;
+  return <nav className="field-line annual-links" aria-label="연간 관련 기록">
+    <a className="text-link" href={route('yearly?year=' + year)}>{year}년 목표</a>
+    {!goal || /문화|감상/.test(category) ? <a className="text-link" href={route(filter + '&space=culture&kind=review')}>감상 기록</a> : null}
+    {!goal || /사진/.test(category) ? <a className="text-link" href={route(filter + '&space=photography')}>사진과 사진집</a> : null}
+    {!goal || /철학|학습|인문/.test(category) ? <a className="text-link" href={route(filter + '&space=study')}>학습과 탐구 기록</a> : null}
+    {goal ? <a className="text-link" href={route('calendar?related=' + id)}>연결된 일정</a> : null}
+    <a className="text-link" href={route(filter)}>{year}년 전체 기록</a>
+  </nav>;
 }

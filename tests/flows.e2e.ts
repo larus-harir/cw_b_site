@@ -197,6 +197,8 @@ test('multi-photo, ordered album, checked ZIP, split backup and fresh D1/R2 rest
   const legacyData = JSON.parse(Buffer.from(legacy['database/records.json']).toString());
   legacyData.publications.find((entry: { slug: string }) => entry.slug === slug).image_key =
     legacyData.publication_images.find((entry: { slug: string }) => entry.slug === slug).image_key;
+  for (const row of legacyData.publications) delete row.restricted_at;
+  for (const row of legacyData.settings) { delete row.public_home; delete row.focus_year; }
   for (const table of ['publication_details','publication_images','calendar_events']) delete legacyData[table];
   legacy['database/records.json'] = Buffer.from(JSON.stringify(legacyData));
   const manifest = JSON.parse(Buffer.from(legacy['manifest.json']).toString());
@@ -224,10 +226,16 @@ test('multi-photo, ordered album, checked ZIP, split backup and fresh D1/R2 rest
     const restored = await response.json();
     expect(restored).toMatchObject({ title: expected.title, body: expected.body, details: expected.details, links: expected.links, tags: expected.tags });
   }
+  const legacyGoalSlug = 'beeffeed-0000-4000-8000-000000000027';
+  const restoredExport = await (await api.get(target + '/api/backup/index', { headers: { Authorization: 'Bearer ' + token } })).json();
+  expect(restoredExport.data.publications).toContainEqual(expect.objectContaining({
+    slug: legacyGoalSlug, restricted_at: expect.any(String), body: '보존할 스냅샷 본문',
+  }));
   const restoredSettings = await (await api.get(target + owner + '/bootstrap')).json();
   expect(restoredSettings.settings).toMatchObject({ sections, publicEnabled: false });
   expect((await api.put(target + owner + '/settings', { headers: { Origin: target }, data: { sections, publicEnabled: true } })).ok()).toBe(true);
   expect((await api.get(target + '/api/public/' + slug)).ok()).toBe(true);
+  expect((await api.get(target + '/api/public/' + legacyGoalSlug)).status()).toBe(404);
   expect(await (await api.get(target + '/api/public/' + slug + '/image')).body()).toEqual(png);
 
   expect((await (await api.get(target + '/api/public/' + studySlug)).json()).kind).toBe('study_note');
@@ -239,7 +247,7 @@ test('multi-photo, ordered album, checked ZIP, split backup and fresh D1/R2 rest
     expect(backedUp.status, backedUp.stderr).toBe(0);
     const inputSQL = join(dir, 'native.sql');
     const schema = readFileSync('migrations/0001_records.sql', 'utf8');
-    const auth = ['0003_passkeys', '0004_publication_cleanup', '0006_feed_calendar']
+    const auth = ['0003_passkeys', '0004_publication_cleanup', '0006_feed_calendar', '0007_public_boundary_and_dashboard']
       .map(name => readFileSync('migrations/' + name + '.sql', 'utf8')).join('\n');
     writeFileSync(inputSQL, schema + auth + readFileSync(join(dir, 'export', 'database/database.sql'), 'utf8') +
       "INSERT INTO owner_sessions VALUES ('excluded-test-session', 42);");

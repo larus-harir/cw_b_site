@@ -197,8 +197,6 @@ textarea.editor-body { font-size: 16px; }
 .feed-excerpt { line-height: 1.5; font-size: clamp(11px, 1.2vw, 14px); -webkit-line-clamp: 4; }
 @media (min-width: 1060px) { .public-feed { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 350px) { .public-feed { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.feed-filter { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; font-size: 13px; }
-.feed-filter select { width: auto; max-width: 70%; }
 .feed-gallery { display: grid; gap: 8px; margin-block: 12px; touch-action: pan-y; }
 .feed-gallery img { display: block; width: 100%; max-height: 660px; object-fit: contain; background: var(--surface-subtle); border-radius: var(--radius); }
 .feed-gallery[data-multiple=true] > img { height: min(66vh, 75vw, 600px); }
@@ -206,7 +204,7 @@ textarea.editor-body { font-size: 16px; }
 .share-row { border-top: 1px solid var(--border); margin-top: 24px; padding: 18px 0; }
 .public-article { max-width: 740px; margin: 28px auto; }
 .public-article h1 { font-size: clamp(25px, 4.6vw, 45px); letter-spacing: -.05em; line-height: 1.14; }
-.public-article > .feed-gallery { margin-bottom: 22px; }
+.public-article .feed-gallery { margin-bottom: 22px; }
 @media (max-width: 1020px) {
   .workspace { grid-template-columns: 187px minmax(0,1fr); }
 }
@@ -364,3 +362,13 @@ textarea.editor-body { font-size: 16px; }
 @media (min-width: 351px) and (max-width: 440px) {
   .feed-excerpt { -webkit-line-clamp: 3; }
 }
+
+.public-intro { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-secondary); margin: 0 0 14px; }
+.public-home-settings { margin: 0 0 14px; }
+.public-home-settings legend { font-weight: 700; }
+.public-home-settings textarea { width: 100%; }
+.calendar-widget .calendar-actions { margin-block: 8px; }
+.calendar-widget .calendar-list .section-head h2 { font-size: 1rem; }
+.calendar-widget .event-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+.annual-links { margin-block: 12px; gap: 8px 16px; }
+.year-status .calendar-event-title { overflow-wrap: anywhere; }

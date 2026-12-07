@@ -1,3 +1,4 @@
+import type { PublicHome, publicKinds } from './public-feed';
 import type { homeSections, Kind, Space } from './catalog';
 
 export type Detail = Record<string, string | number | null>;
@@ -17,7 +18,7 @@ export type SiteRecord = RecordInput & {
 export type RecordSummary = Pick<SiteRecord, 'id' | 'kind' | 'title' | 'body' | 'version' | 'year' | 'updated_at' | 'happened_on' | 'pinned' | 'favorite' | 'deleted_at' | 'details' | 'tags' | 'assets' | 'category_id' | 'related_title'> & { snippet?: string; publication_visibility?: Visibility | null; publication_paused?: number };
 export type Category = { id: string; space: Space; name: string };
 export type Settings = { sections: Section[]; publicEnabled: boolean };
-export type Bootstrap = { authMode: 'passkey' | 'access'; settings: Settings; years: number[]; categories: Category[]; tags: string[] };
+export type Bootstrap = { authMode: 'passkey' | 'access'; settings: Settings & { publicHome: PublicHome; focusYear: number | null }; years: number[]; goalYears: number[]; categories: Category[]; tags: string[] };
 
 export type CalendarInput = {
   id: string; title: string; start_on: string; end_on: string;
@@ -26,7 +27,7 @@ export type CalendarInput = {
 };
 export type CalendarEvent = CalendarInput & { version: number };
 
-export type PublicKind = 'writing' | 'review' | 'photo' | 'album' | 'study_project' | 'study_note' | 'goal' | 'space_entry';
+export type PublicKind = (typeof publicKinds)[number];
 export type PublicPost = {
   slug: string; kind: PublicKind; title: string; body: string; published_at: string;
   image: boolean; images: number[]; work_title: string | null; work_type: string | null; creator: string | null;

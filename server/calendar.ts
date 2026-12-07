@@ -15,16 +15,17 @@ const input = z.object({
     event.end_on > event.start_on || event.end_time >= event.start_time))));
 
 export const calendar = new Hono<{ Bindings: Env }>().get('/', async c => {
-  const filter = z.object({ from: date.optional(), to: date.optional(), q: z.string().trim().max(120).optional(),
+  const filter = z.object({ from: date.optional(), to: date.optional(), q: z.string().trim().max(120).optional(), related: id.optional(),
     offset: z.coerce.number().int().min(0).max(1000000).optional() }).parse(c.req.query());
   const query = filter.q?.normalize() ?? '';
-  const from = filter.from ?? (query ? '0000-01-01' : seoulDate());
+  const from = filter.from ?? (query || filter.related ? '0000-01-01' : seoulDate());
   const to = filter.to ?? '9999-12-31';
   if (to < from) throw new InputError('종료일을 확인해 주세요.');
   const offset = filter.offset ?? 0;
   const { results } = await c.env.DB.prepare(`SELECT * FROM calendar_events WHERE end_on >= ? AND start_on <= ?
     AND (? = '' OR instr(lower(title || ' ' || location || ' ' || notes || ' ' || category),lower(?)) > 0)
-    ORDER BY start_on,start_time,id LIMIT 101 OFFSET ?`).bind(from, to, query, query, offset).all<CalendarEvent>();
+    AND (? IS NULL OR related_id=?)
+    ORDER BY start_on,start_time,id LIMIT 101 OFFSET ?`).bind(from, to, query, query, filter.related ?? null, filter.related ?? null, offset).all<CalendarEvent>();
   return c.json({ items: results.slice(0, 100), next: results.length > 100 ? offset + 100 : null });
 }).get('/days', async c => {
   const { from, to } = z.object({ from: date, to: date }).parse(c.req.query());

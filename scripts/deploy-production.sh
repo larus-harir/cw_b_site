@@ -12,6 +12,9 @@ if [[ "${CW_BACKUP_BEFORE:-false}" == true ]] && ! grep -qx 'created=true' "$GIT
   bash scripts/verify-production-backup.sh
 fi
 npx wrangler d1 migrations apply DB --config wrangler.production.json --remote
+npx wrangler d1 execute DB --config wrangler.production.json --remote --json \
+  --command "SELECT count(*) AS restricted FROM publications WHERE restricted_at IS NOT NULL" |
+  node --input-type=module -e 'import {readFileSync} from "node:fs"; const [query] = JSON.parse(readFileSync(0, "utf8")); console.log("원본과 공개본을 보존한 비공개 전환 건수", query.results[0].restricted);'
 if grep -qx 'created=true' "$GITHUB_OUTPUT"; then
   npx wrangler d1 execute DB --config wrangler.production.json --remote --json \
     --command "SELECT (SELECT count(*) FROM records WHERE kind='goal' AND year=2027) AS goals, (SELECT count(*) FROM study_projects WHERE goal_id IS NOT NULL) AS studies, (SELECT public_enabled FROM settings) AS public_enabled" |

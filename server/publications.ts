@@ -1,5 +1,5 @@
-import { publicMediaGroups } from '../shared/public-feed';
-import { catalog } from '../shared/catalog';
+import { publicHomeFromJSON, publicKinds, publicMediaGroups } from '../shared/public-feed';
+import type { PublicCategory } from '../shared/public-feed';
 import type { PhotoFile, PublicKind, SiteRecord, Visibility } from '../shared/types';
 import type { Env } from './auth';
 import { publicImageLimit, stripPng } from './files';
@@ -8,18 +8,26 @@ import { withStorageWrite } from './storage';
 import { InputError, revision, uniqueIds, visibility } from './validation';
 
 export const publicationLimit = 10 * 1024 * 1024 + 32768;
-const snapshotQuery = `SELECT p.slug,coalesce(d.kind,p.kind) AS kind,p.visibility,p.title,p.body,
+const kind = 'coalesce(d.kind,p.kind)';
+const allowedKinds = publicKinds.map(value => "'" + value + "'").join(',');
+const allowed = `p.restricted_at IS NULL AND ${kind} IN (${allowedKinds}) AND r.kind=${kind} AND r.deleted_at IS NULL`;
+const mediaCategory = Object.entries(publicMediaGroups).map(([group, words]) =>
+  `WHEN (${words.map(word => `instr(lower(d.work_type),'${word}')>0`).join(' OR ')}) THEN '${group}'`).join(' ');
+const category = `CASE WHEN ${kind}='review' THEN CASE ${mediaCategory} ELSE 'review' END
+  WHEN ${kind} IN ('photo','album') THEN 'photo'
+  WHEN ${kind} IN ('study_project','study_note') THEN 'study' ELSE 'writing' END`;
+const snapshotQuery = `SELECT p.slug,${kind} AS kind,p.visibility,p.title,p.body,
   p.published_at,p.image_key,d.work_title,d.work_type,d.creator,
-  (SELECT count(*) FROM publication_images WHERE slug=p.slug) AS image_count
-  FROM publications p LEFT JOIN publication_details d ON d.slug=p.slug`;
+  (SELECT count(*) FROM publication_images WHERE slug=p.slug) AS image_count, ${category} AS category
+  FROM publications p LEFT JOIN publication_details d ON d.slug=p.slug JOIN records r ON r.id=p.record_id`;
 const enabled = '(SELECT public_enabled FROM settings WHERE singleton=1)=1';
 type Snapshot = {
   slug: string; kind: PublicKind; visibility: Visibility; title: string; body: string;
-  published_at: string; image_key: string | null; work_title: string | null; work_type: string | null; creator: string | null; image_count: number;
+  published_at: string; image_key: string | null; work_title: string | null; work_type: string | null; creator: string | null; image_count: number; category: PublicCategory;
 };
 
 export function publicItem(db: D1Database, slug: string) {
-  return db.prepare(`${snapshotQuery} WHERE p.slug=? AND ${enabled}`).bind(slug).first<Snapshot>();
+  return db.prepare(`${snapshotQuery} WHERE p.slug=? AND ${enabled} AND ${allowed}`).bind(slug).first<Snapshot>();
 }
 
 export function serializeSnapshot({ image_key, image_count, ...snapshot }: Snapshot, full: boolean) {
@@ -29,29 +37,39 @@ export function serializeSnapshot({ image_key, image_count, ...snapshot }: Snaps
 
 export async function listPublications(db: D1Database, query: URLSearchParams) {
   const offset = Math.max(0, Math.min(1_000_000, Math.floor(Number(query.get('offset')) || 0)));
-  const kind = query.get('kind') ?? '';
-  const group = Object.hasOwn(publicMediaGroups, kind) ? publicMediaGroups[kind as keyof typeof publicMediaGroups] : [];
-  const queryKind = group.length ? 'review' : kind;
+  const requested = (query.get('kind') ?? '').slice(0, 30);
   const workType = (query.get('type') ?? '').slice(0, 60);
-  const { results } = await db.prepare(`${snapshotQuery} WHERE p.visibility='public' AND ${enabled}
-    AND (?='' OR coalesce(d.kind,p.kind)=? OR (?='photo' AND d.kind='album') OR (?='study' AND d.kind IN ('study_project','study_note')))
-    AND (?='' OR d.work_type=?)
-    AND (?=0 OR EXISTS (SELECT 1 FROM json_each(?) AS term WHERE instr(lower(d.work_type),term.value)>0))
-    ORDER BY p.published_at DESC,p.slug LIMIT 25 OFFSET ?`)
-    .bind(queryKind, queryKind, queryKind, queryKind, workType, workType, group.length, JSON.stringify(group), offset).all<Snapshot>();
-  const types = await db.prepare(`SELECT DISTINCT d.work_type FROM publications p JOIN publication_details d USING(slug)
-    WHERE p.visibility='public' AND d.work_type IS NOT NULL AND ${enabled} ORDER BY d.work_type`).all<{ work_type: string }>();
-  return { items: results.slice(0, 24).map(item => serializeSnapshot(item, false)), types: types.results.map(row => row.work_type),
+  const categoryFilter = requested === 'album' ? 'photo' : ['study_project','study_note'].includes(requested) ? 'study' : requested;
+  const settings = await db.prepare('SELECT public_enabled,public_home FROM settings WHERE singleton=1')
+    .first<{ public_enabled: number; public_home: string | null }>();
+  if (!settings?.public_enabled) return { items: [], types: [], categories: [], introduction: '', next: null };
+  const home = publicHomeFromJSON(settings.public_home);
+  const groups = JSON.stringify(home.categories);
+  const source = `FROM publications p LEFT JOIN publication_details d ON d.slug=p.slug JOIN records r ON r.id=p.record_id
+    WHERE p.visibility='public' AND ${enabled} AND ${allowed}`;
+  const [page, counts] = await db.batch([
+    db.prepare(`WITH available AS (${snapshotQuery} WHERE p.visibility='public' AND ${enabled} AND ${allowed})
+      SELECT * FROM available WHERE category IN (SELECT value FROM json_each(?))
+      AND (?='' OR (?='review' AND ?<>''
+        AND kind='review' AND work_type=?) OR category=?)
+      ORDER BY published_at DESC,slug LIMIT 25 OFFSET ?`)
+      .bind(groups, categoryFilter, categoryFilter, workType, workType, categoryFilter, offset),
+    db.prepare(`SELECT ${category} AS category, d.work_type ${source} GROUP BY 1,2`),
+  ]);
+  const results = page.results as Snapshot[];
+  const facets = counts.results as { category: PublicCategory; work_type: string | null }[];
+  const populated = new Set(facets.map(row => row.category));
+  const categories = home.categories.filter(group => home.showEmpty || populated.has(group));
+  const types = [...new Set(facets.flatMap(row => row.work_type && home.categories.includes(row.category) ? [row.work_type] : []))].sort();
+  return { items: results.slice(0, 24).map(item => serializeSnapshot(item, false)), types, categories, introduction: home.introduction,
     next: results.length > 24 ? offset + 24 : null };
 }
 
 export async function publicImage(env: Env, slug: string, position: number) {
-  const record = await publicItem(env.DB, slug);
-  if (!record) return null;
-  const key = record.image_count
-    ? await env.DB.prepare(`SELECT i.image_key FROM publication_images i WHERE i.slug=? AND position=? AND ${enabled}`)
-      .bind(slug, position).first<string>('image_key')
-    : position === 0 ? record.image_key : null;
+  const key = await env.DB.prepare(`SELECT CASE WHEN i.image_key IS NOT NULL THEN i.image_key WHEN ?2=0 THEN p.image_key END AS image_key
+    FROM publications p LEFT JOIN publication_details d ON d.slug=p.slug JOIN records r ON r.id=p.record_id
+    LEFT JOIN publication_images i ON i.slug=p.slug AND i.position=?2
+    WHERE p.slug=?1 AND ${enabled} AND ${allowed}`).bind(slug, position).first<string>('image_key');
   return key && /^published\/[\da-f-]{36}$/i.test(key) ? env.FILES.get(key) : null;
 }
 
@@ -98,7 +116,7 @@ export async function publish(env: Env, recordId: string, form: FormData) {
   const access = visibility.parse(form.get('visibility'));
   const expected = revision.parse(Number(form.get('version')));
   const record = await getRecord(env.DB, recordId);
-  if (!catalog[record.kind].publish || record.deleted_at) throw new InputError('이 기록 유형은 공개할 수 없습니다.', 403);
+  if (!publicKinds.some(kind => kind === record.kind) || record.deleted_at) throw new InputError('이 기록 유형은 공개할 수 없습니다.', 403);
   if (record.version !== expected) throw new InputError('최신 기록을 확인한 뒤 공개해 주세요.', 409);
   if (!await env.DB.prepare(`SELECT ${enabled} AS enabled`).first<number>('enabled')) throw new InputError('설정에서 공개 기능을 켜 주세요.', 403);
   const slug = record.publication?.slug ?? crypto.randomUUID();

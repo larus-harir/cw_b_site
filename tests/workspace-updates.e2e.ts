@@ -11,7 +11,8 @@ const scope = (page: Page) => page.getByLabel('공개 범위');
 
 async function enablePublishing(request: APIRequestContext) {
   const boot = await (await request.get(owner + '/bootstrap')).json();
-  expect((await request.put(owner + '/settings', { headers, data: { ...boot.settings, publicEnabled: true } })).ok()).toBe(true);
+  expect((await request.put(owner + '/settings', { headers, data: { ...boot.settings, publicEnabled: true, publicHome: { ...boot.settings.publicHome,
+    categories: [...new Set([...boot.settings.publicHome.categories, 'study'])] } } })).ok()).toBe(true);
 }
 
 test('a calendar event spans days, persists in the workspace, and protects owner access', async ({ page, request }) => {

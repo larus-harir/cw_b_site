@@ -23,7 +23,9 @@ export function HomeLayoutFields({ sections, onChange }: { sections: Section[]; 
   }
 
   return <div className="home-layout-fields">
-    <button type="button" className="secondary" onClick={() => onChange([...calendarFirst, ...sections.filter(section => !calendarFirst.includes(section))])}>캘린더 맨 위로</button>
+    <div className="field-line"><button type="button" className="secondary" onClick={() => onChange([...calendarFirst, ...sections.filter(section => !calendarFirst.includes(section))])}>캘린더 맨 위로</button>
+      <button type="button" className="secondary" onClick={() => onChange(['calendar_mini', 'yearly', ...sections.filter(section =>
+        section !== 'calendar_mini' && section !== 'yearly')])}>캘린더와 목표 먼저</button></div>
     {ordered.map(section => {
       const index = sections.indexOf(section);
       return <div className="setting-row" key={section}><label className="checkbox">

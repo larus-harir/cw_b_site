@@ -54,14 +54,14 @@ function scheduleLabel(event: CalendarEvent) {
   return days + ' · ' + (event.start_time ? event.start_time + (event.end_time ? ' – ' + event.end_time : '') : '종일');
 }
 
-function EventRows({ items, onEdit }: { items: CalendarEvent[]; onEdit?: (event: CalendarEvent) => void }) {
+function EventRows({ items, onEdit, showDetails = true }: { items: CalendarEvent[]; onEdit?: (event: CalendarEvent) => void; showDetails?: boolean }) {
   return <ul className="calendar-events">{items.map(event => <li key={event.id}>
     {onEdit ? <button className="plain calendar-event-title" onClick={() => onEdit(event)}>{event.title}</button>
       : <a className="calendar-event-title" href={route('calendar?date=' + event.start_on)}>{event.title}</a>}
     <span>{scheduleLabel(event)}{event.location ? ' · ' + event.location : ''}</span>
-    {onEdit && event.category && <span>{event.category}</span>}
-    {onEdit && event.notes && <p>{event.notes}</p>}
-    {onEdit && event.related_id && <a className="text-link" href={editUrl(event.related_id)}>관련 기록</a>}
+    {onEdit && showDetails && event.category && <span>{event.category}</span>}
+    {onEdit && showDetails && event.notes && <p>{event.notes}</p>}
+    {onEdit && showDetails && event.related_id && <a className="text-link" href={editUrl(event.related_id)}>관련 기록</a>}
   </li>)}</ul>;
 }
 
@@ -70,26 +70,33 @@ function blank(day: string): CalendarInput {
     end_time: null, location: '', notes: '', category: '', related_id: null };
 }
 
-export function Calendar() {
+export function Calendar({ compact = false, onChange }: { compact?: boolean; onChange?: () => void } = {}) {
   const params = new URLSearchParams(location.search);
-  const initial = params.get('date') ?? '';
+  const initial = !compact ? params.get('date') ?? '' : '';
+  const related = !compact && /^[0-9a-f-]{36}$/i.test(params.get('related') ?? '') ? params.get('related')! : '';
   const today = seoulDate();
   const initialDay = /^\d{4}-\d{2}-\d{2}$/.test(initial) && !Number.isNaN(noon(initial).getTime()) && dayString(noon(initial)) === initial ? initial : today;
   const [day, setDay] = useState(initialDay);
   const [month, setMonth] = useState(nextMonth(initialDay, 0));
-  const [view, setView] = useState<'month' | 'list'>('month');
+  const [view, setView] = useState<'month' | 'list'>(related ? 'list' : 'month');
   const [focus, setFocus] = useState(false);
   const [query, setQuery] = useState('');
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
-  const [draft, setDraft] = useState<CalendarInput | CalendarEvent | undefined>(() => params.get('new') === '1' ? blank(initialDay) : undefined);
+  const [draft, setDraft] = useState<CalendarInput | CalendarEvent | undefined>(() => !compact && params.get('new') === '1' ? { ...blank(initialDay), related_id: related || null } : undefined);
+  const [detail, setDetail] = useState<CalendarEvent>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const items = useLoad<Events>(eventsUrl({ ...(query.trim() ? { q: query.trim() } : view === 'month' ? { from: day, to: day } : { from: today }),
-    offset: String(offset), revision: String(revision) }));
+  const items = useLoad<Events>(eventsUrl({ ...(query.trim() ? { q: query.trim() } : view === 'month' ? { from: day, to: day } : related ? {} : { from: today }),
+    ...(related ? { related } : {}), offset: String(offset), revision: String(revision) }));
   function select(date: string) {
     setMonth(nextMonth(date, 0)); setDay(date); setOffset(0);
-    window.history.replaceState(window.history.state, '', route('calendar?date=' + date));
+    setDetail(undefined);
+    if (!compact) {
+      const search = new URLSearchParams({ date });
+      if (related) search.set('related', related);
+      window.history.replaceState(window.history.state, '', route('calendar?' + search));
+    }
   }
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -98,7 +105,8 @@ export function Calendar() {
     try {
       const { version, created_at: _created, updated_at: _updated, ...input } = draft as CalendarEvent & { created_at?: string; updated_at?: string };
       await request(endpoint + '/' + draft.id, json('PUT', { event: input, expected: version ?? null }));
-      select(draft.start_on);
+      if (!compact) select(draft.start_on);
+      setDetail(undefined); onChange?.();
       setRevision(value => value + 1);
       setDraft(undefined);
     } catch (cause) { setError(message(cause)); }
@@ -109,26 +117,30 @@ export function Calendar() {
     setBusy(true); setError('');
     try {
       await request(endpoint + '/' + draft.id + '?version=' + draft.version, { method: 'DELETE' });
-      setRevision(value => value + 1); setOffset(0); setDraft(undefined);
+      setRevision(value => value + 1); setOffset(0); setDraft(undefined); setDetail(undefined); onChange?.();
     } catch (cause) { setError(message(cause)); }
     finally { setBusy(false); }
   }
   const patch = (partial: Partial<CalendarInput>) => setDraft(value => value ? { ...value, ...partial } : value);
-  return <main className={'calendar-page' + (focus ? ' calendar-focus' : '')}>
-    <header className="page-heading"><h1>캘린더</h1></header>
+  const Container = compact ? 'section' : 'main';
+  return <Container className={compact ? 'home-panel calendar-widget' : 'calendar-page' + (focus ? ' calendar-focus' : '')}>
+    {compact ? <header className="section-head"><h2>미니 캘린더</h2>
+      <a className="text-link" href={route('calendar?date=' + day)}>전체 보기</a></header>
+      : <header className="page-heading"><h1>{related ? '연결된 일정' : '캘린더'}</h1>
+        {related && <a className="text-link" href={route('calendar')}>전체 일정</a>}</header>}
     <div className="field-line calendar-actions">
-      <button className="primary" onClick={() => { setDraft(blank(day)); setError(''); }}><Plus size={16} />일정 추가</button>
+      <button className="primary" onClick={() => { setDraft({ ...blank(day), related_id: related || null }); setDetail(undefined); setError(''); }}><Plus size={16} />일정 추가</button>
       <button onClick={() => { select(today); setView('month'); setQuery(''); }}>오늘</button>
-      <button aria-pressed={view === 'month'} onClick={() => { setView('month'); setQuery(''); setOffset(0); }}>월간</button>
-      <button aria-pressed={view === 'list'} onClick={() => { setView('list'); setOffset(0); }}>예정 목록</button>
-      <button aria-pressed={focus} onClick={() => setFocus(!focus)}><Focus size={16} />{focus ? '집중 보기 닫기' : '집중 보기'}</button>
+      {!compact && <><button aria-pressed={view === 'month'} onClick={() => { setView('month'); setQuery(''); setOffset(0); }}>월간</button>
+        <button aria-pressed={view === 'list'} onClick={() => { setView('list'); setQuery(''); setOffset(0); }}>{related ? '연결 목록' : '예정 목록'}</button>
+        <button aria-pressed={focus} onClick={() => setFocus(!focus)}><Focus size={16} />{focus ? '집중 보기 닫기' : '집중 보기'}</button></>}
     </div>
-    <label className="calendar-search">일정 검색<input type="search" maxLength={120} value={query} onChange={event => { setQuery(event.target.value); setOffset(0); }} placeholder="일정명, 장소, 메모" /></label>
+    {!compact && <label className="calendar-search">일정 검색<input type="search" maxLength={120} value={query} onChange={event => { setQuery(event.target.value); setOffset(0); }} placeholder="일정명, 장소, 메모" /></label>}
     {view === 'month' && !query.trim() && <section className="calendar-month">
       <div className="section-head"><button className="icon-button" aria-label="이전 달" onClick={() => select(nextMonth(month, -1))}><ChevronLeft size={19} /></button>
         <h2>{Number(month.slice(0,4))}년 {Number(month.slice(5,7))}월</h2>
         <button className="icon-button" aria-label="다음 달" onClick={() => select(nextMonth(month, 1))}><ChevronRight size={19} /></button></div>
-      <MonthGrid month={month} selected={day} onSelect={select} revision={revision} />
+      <MonthGrid month={month} selected={day} onSelect={select} mini={compact} revision={revision} />
     </section>}
     {draft && <form className="editor-panel calendar-form" onSubmit={event => void save(event)}>
       <h2>{'version' in draft ? '일정 수정' : '새 일정'}</h2>
@@ -160,27 +172,38 @@ export function Calendar() {
     </form>}
     {error && <Notice error>{error}</Notice>}
     <section className="calendar-list">
-      <div className="section-head"><h2>{query.trim() ? '검색 결과' : view === 'list' ? '다가오는 일정' : displayDate(day)}</h2></div>
+      <div className="section-head"><h2>{query.trim() ? '검색 결과' : view === 'list' ? related ? '일정 목록' : '다가오는 일정' : displayDate(day)}</h2></div>
       {items.loading && <Notice>일정을 불러오는 중…</Notice>}
       {items.error && <Notice error>{items.error} <button onClick={items.refresh}>다시 시도</button></Notice>}
-      {items.data && (items.data.items.length ? <EventRows items={items.data.items} onEdit={event => { setDraft(event); setError(''); }} />
-        : <Empty>표시할 일정이 없어요.</Empty>)}
+      {items.data && (items.data.items.length ? <EventRows items={items.data.items} showDetails={!compact} onEdit={event => {
+        if (compact) { setDraft(undefined); setDetail(event); }
+        else setDraft(event);
+        setError('');
+      }} />
+        : compact ? <p className="muted">이 날짜에는 일정이 없어요.</p> : <Empty>표시할 일정이 없어요.</Empty>)}
+      {compact && detail && <div className="subpanel" aria-label="일정 상세">
+        <h3>{detail.title}</h3><p>{scheduleLabel(detail)}{detail.location && ' · ' + detail.location}</p>
+        {detail.category && <p>{detail.category}</p>}{detail.notes && <p className="event-notes">{detail.notes}</p>}
+        <div className="field-line">
+          <button onClick={() => { setDraft(detail); setDetail(undefined); }}>일정 수정</button>
+          <button onClick={() => setDetail(undefined)}>닫기</button>
+          {detail.related_id && <a className="text-link" href={editUrl(detail.related_id)}>관련 기록</a>}
+        </div>
+      </div>}
       <Pagination offset={offset} next={items.data?.next ?? null} onChange={setOffset} size={100} />
     </section>
-  </main>;
+  </Container>;
 }
 
-export function CalendarHome({ mode }: { mode: 'calendar_today' | 'calendar_upcoming' | 'calendar_mini' }) {
+export function CalendarHome({ mode, revision }: { mode: 'calendar_today' | 'calendar_upcoming'; revision: number }) {
   const today = seoulDate();
-  const month = nextMonth(today, 0);
   const isToday = mode === 'calendar_today';
-  const isMini = mode === 'calendar_mini';
-  const items = useLoad<Events>(isMini ? undefined : eventsUrl({ from: isToday ? today : nextDay(today, 1), to: isToday ? today : nextDay(today, 30) }));
+  const items = useLoad<Events>(eventsUrl({ from: isToday ? today : nextDay(today, 1), to: isToday ? today : nextDay(today, 30),
+    revision: String(revision) }));
   return <section className="home-panel">
-    <div className="section-head"><h2>{isMini ? Number(month.slice(5,7)) + '월 달력' : isToday ? '오늘 일정' : '다가오는 일정'}</h2>
+    <div className="section-head"><h2>{isToday ? '오늘 일정' : '다가오는 일정'}</h2>
       <a className="text-link" href={route('calendar')}><CalendarDays size={16} />캘린더</a></div>
-    {isMini ? <MonthGrid month={month} selected={today} onSelect={day => { location.href = route('calendar?date=' + day); }} mini />
-      : items.loading ? <Notice>불러오는 중…</Notice> : items.error ? <Notice error>{items.error}</Notice>
-        : items.data?.items.length ? <EventRows items={items.data.items.slice(0, 4)} /> : <p className="muted">예정된 일정이 없어요.</p>}
+    {items.loading ? <Notice>불러오는 중…</Notice> : items.error ? <Notice error>{items.error}</Notice>
+      : items.data?.items.length ? <EventRows items={items.data.items.slice(0, 4)} /> : <p className="muted">예정된 일정이 없어요.</p>}
   </section>;
 }

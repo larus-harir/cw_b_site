@@ -1,19 +1,18 @@
 import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, Images, Link2 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { catalog } from '../shared/catalog';
+import { publicCategories, type PublicCategory } from '../shared/public-feed';
 import type { PublicPost } from '../shared/types';
 import { dateLabel, message, useLoad } from './client';
 import { Empty, Notice, Pagination } from './components';
 import { Prose } from './markdown';
 
-const tabs = [['','전체'], ['writing','글'], ['music','음악'], ['film','영화'], ['book','책'],
-  ['photo','사진'], ['study','학습'], ['review','문화'], ['goal','연간 목표'], ['space_entry','기타']] as const;
 const postPath = (slug: string) => '/public/' + slug;
 const postAnchor = (slug: string) => 'post-' + slug;
 const imagePath = (slug: string, index: number) => '/api/public/' + slug + '/image/' + index;
 const postType = (item: PublicPost) => item.work_type || catalog[item.kind].label;
 const itemTitle = (item: PublicPost) => item.title || item.work_title || (item.kind === 'photo' ? '사진' : '제목 없음');
-type Feed = { items: PublicPost[]; types: string[]; next: number | null };
+type Feed = { items: PublicPost[]; categories: PublicCategory[]; introduction: string; next: number | null };
 
 function feedSearch(kind: string, type: string, offset: number) {
   const values = new URLSearchParams();
@@ -24,10 +23,9 @@ function feedSearch(kind: string, type: string, offset: number) {
   return query ? '?' + query : '';
 }
 
-function Gallery({ item }: { item: PublicPost }) {
+function Gallery({ item, images }: { item: PublicPost; images: number[] }) {
   const [position, setPosition] = useState(0);
   const touchStart = useRef<number | undefined>(undefined);
-  const images = item.images;
   if (!images.length) return null;
   function move(delta: number) {
     setPosition(value => Math.min(images.length - 1, Math.max(0, value + delta)));
@@ -96,15 +94,17 @@ function rememberPosition(event: MouseEvent<HTMLAnchorElement>, slug: string, fi
 
 export function PublicSite({ slug, themeToggle }: { slug?: string; themeToggle: ReactNode }) {
   const params = new URLSearchParams(location.search);
-  const [kind, setKind] = useState<string>(() => tabs.find(([value]) => params.get('kind') === value)?.[0] ?? '');
+  const [kind, setKind] = useState<string>(() => Object.keys(publicCategories).find(value => params.get('kind') === value) ?? '');
   const [workType, setWorkType] = useState(() => kind === 'review' ? (params.get('type') ?? '').slice(0, 60) : '');
   const [offset, setOffset] = useState(() => Math.floor(Math.max(0, Math.min(1_000_000, Number(params.get('offset')) || 0)) / 24) * 24);
   const filters = feedSearch(kind, workType, offset);
   const selected = useLoad<PublicPost>(slug ? '/api/public/' + slug : undefined);
   const page = useLoad<Feed>(!slug ? '/api/public?' + new URLSearchParams({ kind, offset: String(offset), type: workType }) : undefined);
   const item = selected.data;
-  const [workTypes, setWorkTypes] = useState<string[]>([]);
-  useEffect(() => { if (page.data) setWorkTypes(page.data.types); }, [page.data]);
+  const [lastFeed, setLastFeed] = useState<Feed>();
+  useEffect(() => { if (page.data) setLastFeed(page.data); }, [page.data]);
+  const feed = page.data ?? lastFeed;
+  const tabs = [['', '전체'], ...(feed?.categories ?? []).map(value => [value, publicCategories[value]])];
   const restore = useRef(!slug);
   useLayoutEffect(() => {
     if (slug || !restore.current || !page.data) return;
@@ -144,19 +144,14 @@ export function PublicSite({ slug, themeToggle }: { slug?: string; themeToggle: 
       <h1>{itemTitle(item)}</h1>
       {(item.work_title && item.work_title !== item.title || item.creator) && <p className="feed-creator">
         {[item.work_title !== item.title && item.work_title, item.creator].filter(Boolean).join(' · ')}</p>}
-      <Gallery item={item} />
-      <Prose publicMode publicSlug={item.slug} text={item.body} />
+      <Prose publicMode publicSlug={item.slug} text={item.body}
+        renderGallery={inline => <Gallery key={item.slug} item={item} images={item.images.filter(index => !inline.has(index))} />} />
       <Share slug={item.slug} />
     </article>}
   </> : <>
-    <header className="public-heading"><h1>공개 기록</h1></header>
+    <header className="public-heading"><h1>공개 기록</h1>{feed?.introduction && <p className="public-intro">{feed.introduction}</p>}</header>
     <div className="tabs public-tabs" role="group" aria-label="공개 기록 유형">{tabs.map(([value, label]) => <button key={value} aria-pressed={value === kind}
       onClick={() => changeFilters(value)}>{label}</button>)}</div>
-    {kind === 'review' && (workTypes.length > 0 || workType) && <label className="feed-filter">작품 유형
-      <select value={workType} onChange={event => changeFilters(kind, event.target.value)}>
-        <option value="">전체 작품</option>{[...new Set([...workTypes, ...(workType ? [workType] : [])])].map(type => <option key={type}>{type}</option>)}
-      </select>
-    </label>}
     {page.loading && <Notice>불러오는 중…</Notice>}
     {page.error && <Notice error>{page.error} <button onClick={page.refresh}>다시 시도</button></Notice>}
     {!page.loading && !page.error && !page.data?.items.length && <Empty>공개된 기록이 없습니다.</Empty>}
