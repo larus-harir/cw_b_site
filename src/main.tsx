@@ -1,0 +1,96 @@
+import { ArrowUpRight, BookOpen, ChevronRight, LockKeyhole, LogOut, Menu, Moon, Plus, Search, Sun, Trash2 } from 'lucide-react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { spaces, type Space } from '../shared/catalog';
+import type { Bootstrap } from '../shared/types';
+import { owner, useLoad } from './client';
+import { Notice } from './components';
+import { Home } from './home';
+import { icons, newUrl, route } from './navigation';
+import { PublicSite } from './public';
+import { SettingsPage } from './settings';
+import './style.css';
+
+const Room = lazy(() => import('./rooms').then(module => ({ default: module.Room })));
+const EditorPage = lazy(() => import('./editor').then(module => ({ default: module.EditorPage })));
+
+const path = location.pathname.split('/').filter(Boolean);
+const home = '/app';
+const primary = ['memo','writing','study','culture','photography','yearly','personal','spaces'] as const;
+
+function Workspace() {
+  const [menu, setMenu] = useState(false);
+  const [search, setSearch] = useState('');
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem('cw_b_site:theme') || 'light'; } catch { return 'light'; }
+  });
+  const load = useLoad<Bootstrap>(owner + '/bootstrap');
+  const [ready, setReady] = useState<Bootstrap>();
+  useEffect(() => { if (load.data) setReady(load.data); }, [load.data]);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('cw_b_site:theme', theme); } catch { /* Browser storage is optional. */ }
+  }, [theme]);
+  useEffect(() => {
+    const desktopSearch = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault(); document.getElementById('top-search')?.focus();
+      }
+      if (event.key === 'Escape') setMenu(false);
+    };
+    window.addEventListener('keydown', desktopSearch);
+    return () => window.removeEventListener('keydown', desktopSearch);
+  }, []);
+  const page = path[0] === 'app' ? path[1] ?? 'home' : 'home';
+  const label = page in spaces ? spaces[page as Space][0] : ({ home: 'Home', new: '새 기록', record: '기록', settings: 'Settings', search: 'Search', trash: '휴지통' }[page] ?? 'Home');
+  const boot = load.data ?? ready;
+  const ThemeIcon = theme === 'dark' ? Sun : Moon;
+
+  function logout() {
+    if (!confirm('로그아웃하면 이 브라우저에만 저장된 임시 초안이 삭제됩니다. 계속할까요?')) return;
+    try {
+      Object.keys(localStorage).filter(key => key.startsWith('cw_b_site:draft:')).forEach(key => localStorage.removeItem(key));
+    } catch { /* Browser storage is optional. */ }
+    location.href = '/cdn-cgi/access/logout';
+  }
+  function nav(name: keyof typeof icons, label: string, href: string) {
+    const Icon = icons[name];
+    return <a href={href} key={name} aria-current={page === name ? 'page' : undefined}><Icon size={17} strokeWidth={1.7} /><span>{label}</span>{name === 'public' && <ArrowUpRight size={13} />}</a>;
+  }
+
+  return <div className="workspace">
+    {menu && <button className="mobile-scrim" onClick={() => setMenu(false)} aria-label="탐색 닫기" />}
+    <aside className={menu ? 'sidebar sidebar-open' : 'sidebar'} aria-label="작업실 탐색">
+      <a className="brand" href={home}><span className="brand-icon"><BookOpen size={19} strokeWidth={1.7} /></span><span>cw_b_site<span>.</span><small>개인 작업실</small></span></a>
+      <nav className="side-nav">
+        <p>작업실</p>{nav('home','Home',home)}
+        {primary.map(name => nav(name, spaces[name][0], route(name)))}
+        <p className="side-section">관리</p>
+        {nav('public','Public','/public')}{nav('settings','Settings',route('settings'))}
+        <a href={route('trash')} aria-current={page === 'trash' ? 'page' : undefined}><Trash2 size={17} strokeWidth={1.7} /><span>휴지통</span></a>
+      </nav>
+      <div className="sidebar-footer"><LockKeyhole size={15} /><span>나만의 공간</span><button className="side-logout" aria-label="로그아웃" title="로그아웃" onClick={logout}><LogOut size={16} /></button></div>
+    </aside>
+    <div className="work-area">
+      <header className="topbar">
+        <div className="breadcrumb"><button className="icon-button mobile-menu" aria-expanded={menu} aria-label="탐색 열기" onClick={() => setMenu(!menu)}><Menu size={21} /></button>
+          <a href={home}>작업실</a><ChevronRight size={13} /><span>{label}</span></div>
+        <div className="top-actions"><form className="top-search" action={route('search')}><Search size={16} />
+          <input id="top-search" name="q" type="search" aria-label="통합 검색" placeholder="기록 검색..." value={search} onChange={event => setSearch(event.target.value)} />
+          <kbd>Ctrl K</kbd></form>
+          <a className="icon-button mobile-search" href={route('search')} aria-label="통합 검색"><Search size={19} /></a>
+          <button className="icon-button theme-toggle" aria-label={theme === 'dark' ? '라이트 모드' : '다크 모드'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><ThemeIcon size={18} /></button>
+          <a className="button primary top-new" href={newUrl('memo')}><Plus size={17} /><span>새 기록</span></a></div>
+      </header>
+      <div className="main-content">
+        {!boot && load.loading && <Notice>작업실을 불러오는 중…</Notice>}
+        {load.error && <Notice error>{load.error} <button onClick={load.refresh}>다시 시도</button></Notice>}
+        {boot && (page === 'settings' ? <SettingsPage boot={boot} refresh={load.refresh} /> :
+          page === 'record' || page === 'new' ? <Suspense fallback={<Notice>편집기를 불러오는 중…</Notice>}><EditorPage id={page === 'record' ? path[2] : undefined} boot={boot} /></Suspense> :
+          page in spaces || page === 'search' || page === 'trash' ? <Suspense fallback={<Notice>기록을 불러오는 중…</Notice>}><Room name={page as Space | 'search' | 'trash'} boot={boot} /></Suspense> : <Home boot={boot} />)}
+      </div>
+    </div>
+  </div>;
+}
+const container = document.getElementById('root');
+if (container) createRoot(container).render(path[0] === 'public' ? <PublicSite slug={path[1]} /> : <Workspace />);

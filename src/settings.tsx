@@ -1,0 +1,113 @@
+import { ArrowDown, ArrowUp, Download, Upload } from 'lucide-react';
+import { useState } from 'react';
+import { homeSections, spaces, type Space } from '../shared/catalog';
+import type { Bootstrap, Section, Settings } from '../shared/types';
+import { dateLabel, download, fetchChecked, json, message, owner, request, useLoad } from './client';
+import { Notice } from './components';
+import { sectionNames } from './home';
+
+export function SettingsPage({ boot, refresh }: { boot: Bootstrap; refresh: () => void }) {
+  const [settings, setSettings] = useState<Settings>(boot.settings);
+  const [categorySpace, setCategorySpace] = useState<Space>('culture');
+  const [categoryId, setCategoryId] = useState('');
+  const [categoryName, setCategoryName] = useState('');
+  const [oldTag, setOldTag] = useState('');
+  const [newTag, setNewTag] = useState('');
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+  const [backupFile, setBackupFile] = useState<File>();
+  const [restore, setRestore] = useState<{ createdAt: string; records: number; files: number }>();
+  const [confirmText, setConfirmText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const storage = useLoad<{ files: number; bytes: number }>(owner + '/storage');
+  const backups = useLoad<{ id: string; channel: string; status: string; message: string; created_at: string }[]>(owner + '/backup-status');
+  const ordered = [...settings.sections, ...homeSections.filter(section => !settings.sections.includes(section))];
+
+  function move(section: Section, offset: number) {
+    const list = [...settings.sections];
+    const from = list.indexOf(section), to = from + offset;
+    if (from < 0 || to < 0 || to >= list.length) return;
+    [list[from], list[to]] = [list[to], list[from]];
+    setSettings({ ...settings, sections: list });
+  }
+  async function run(callback: () => Promise<void>) {
+    setError(''); setStatus(''); setBusy(true);
+    try { await callback(); }
+    catch (cause) { setError(message(cause)); }
+    finally { setBusy(false); }
+  }
+  async function importFile(confirmed: boolean) {
+    if (!backupFile) return;
+    await run(async () => {
+      const preview = await request<typeof restore>(owner + '/restore', { method: 'POST', body: backupFile,
+        headers: { 'Content-Type': 'application/zip', ...(confirmed ? { 'X-Restore-Confirm': 'restore-empty' } : {}) } });
+      setRestore(preview); backups.refresh();
+      if (confirmed) { setStatus('데이터와 파일 복원을 완료했습니다.'); setBackupFile(undefined); setRestore(undefined); refresh(); storage.refresh(); }
+    });
+  }
+  return <div className="settings-page">
+    <header className="page-heading"><span className="eyebrow">Settings</span><h1>설정</h1><p>작업실의 표시 방식과 데이터 관리를 설정하세요.</p></header>
+    {error && <Notice error>{error}</Notice>}{status && <Notice>{status}</Notice>}
+    <section className="editor-panel"><h2>홈 섹션</h2>
+      {ordered.map(section => {
+        const index = settings.sections.indexOf(section);
+        return <div className="setting-row" key={section}><label className="checkbox">
+          <input type="checkbox" checked={index >= 0} onChange={() => setSettings({ ...settings, sections: index >= 0
+            ? settings.sections.filter(item => item !== section) : [...settings.sections, section] })} />{sectionNames[section]}</label>
+          <button className="icon-button" disabled={index <= 0} aria-label={sectionNames[section] + ' 위로'} onClick={() => move(section, -1)}><ArrowUp size={16} /></button>
+          <button className="icon-button" disabled={index < 0 || index === settings.sections.length - 1} aria-label={sectionNames[section] + ' 아래로'} onClick={() => move(section, 1)}><ArrowDown size={16} /></button>
+        </div>;
+      })}
+      <h3>공개 사이트</h3><label className="checkbox"><input type="checkbox" checked={settings.publicEnabled} onChange={event => setSettings({ ...settings, publicEnabled: event.target.checked })} />공개 기능 사용</label>
+      <p className="muted">기능을 끄면 공개 목록과 공유 주소가 차단됩니다. 다시 켜면 기존 공개본에 접근할 수 있습니다.</p>
+      <div className="field-line"><button className="primary" disabled={busy} onClick={() => void run(async () => {
+        await request(owner + '/settings', json('PUT', settings)); setStatus('사이트 설정을 저장했습니다.'); refresh();
+      })}>사이트 설정 저장</button><a className="button secondary" href="/public">공개 사이트 열기</a></div>
+    </section>
+    <section className="editor-panel"><h2>분류 관리</h2>
+      <div className="form-grid"><label>공간<select value={categorySpace} onChange={event => { setCategorySpace(event.target.value as Space); setCategoryId(''); setCategoryName(''); }}>
+        {Object.entries(spaces).map(([name, labels]) => <option key={name} value={name}>{labels[1]}</option>)}</select></label>
+        <label>분류<select value={categoryId} onChange={event => { setCategoryId(event.target.value); setCategoryName(boot.categories.find(item => item.id === event.target.value)?.name ?? ''); }}>
+          <option value="">새 분류</option>{boot.categories.filter(item => item.space === categorySpace).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <label>분류 이름<input maxLength={60} value={categoryName} onChange={event => setCategoryName(event.target.value)} /></label></div>
+      <button disabled={!categoryName.trim() || busy} onClick={() => void run(async () => {
+        await request(owner + '/categories', json('POST', { id: categoryId || undefined, space: categorySpace, name: categoryName }));
+        setStatus('분류를 저장했습니다.'); setCategoryId(''); setCategoryName(''); refresh();
+      })}>분류 저장</button>
+    </section>
+    <section className="editor-panel"><h2>태그 관리</h2>
+      <div className="form-grid"><label>기존 태그<select value={oldTag} onChange={event => { setOldTag(event.target.value); setNewTag(event.target.value); }}>
+        <option value="">새 태그</option>{boot.tags.map(tag => <option key={tag}>{tag}</option>)}</select></label>
+        <label>태그 이름<input value={newTag} maxLength={50} onChange={event => setNewTag(event.target.value)} /></label></div>
+      <div className="field-line"><button disabled={!newTag.trim() || busy} onClick={() => void run(async () => {
+        await request(owner + '/tags', json('POST', { from: oldTag || undefined, to: newTag }));
+        setOldTag(''); setNewTag(''); setStatus('태그를 저장했습니다.'); refresh();
+      })}>태그 저장</button><button className="danger" disabled={!oldTag || busy} onClick={() => {
+        if (confirm('이 태그를 모든 기록에서 제거할까요?')) void run(async () => {
+          await request(owner + '/tags', json('POST', { from: oldTag, to: null }));
+          setOldTag(''); setNewTag(''); setStatus('태그를 삭제했습니다.'); refresh();
+        });
+      }}>태그 삭제</button></div>
+    </section>
+    <section className="editor-panel"><h2>저장소 및 백업</h2>
+      {storage.error && <Notice error>{storage.error}</Notice>}
+      <p className="muted">원본 파일 {storage.data?.files ?? '—'}개 · {storage.data ? (storage.data.bytes / 1024 / 1024).toFixed(2) + ' MiB' : '—'}</p>
+      <div className="field-line"><button className="primary" disabled={busy} onClick={() => void run(async () => {
+        const response = await fetchChecked(owner + '/backup');
+        download(await response.blob(), 'cw_b_site-backup.zip'); backups.refresh(); setStatus('백업 파일을 생성했습니다.');
+      })}><Download size={16} />전체 내보내기</button>
+        <label className="button secondary file-input"><Upload size={16} />복원 파일 선택<input type="file" accept=".zip,application/zip" onChange={event => {
+          setBackupFile(event.target.files?.[0]); setRestore(undefined); setConfirmText('');
+        }} /></label></div>
+      {backupFile && <div className="subpanel"><p>{backupFile.name}</p><button disabled={busy} onClick={() => void importFile(false)}>검증 및 미리보기</button>
+        {restore && <><p>기록 {restore.records}개, 실제 파일 {restore.files}개 · {dateLabel(restore.createdAt)}</p>
+          <p>기록과 파일이 없는 별도 환경에서만 복원할 수 있습니다. 공개 기능은 꺼진 상태로 복원됩니다.</p>
+          <label>확인 문구<input value={confirmText} onChange={event => setConfirmText(event.target.value)} placeholder="빈 환경에 복원" /></label>
+          <button className="danger" disabled={busy || confirmText !== '빈 환경에 복원'} onClick={() => void importFile(true)}>복원 실행</button></>}</div>}
+      <h3>최근 백업 상태</h3>
+      {backups.error && <Notice error>{backups.error}</Notice>}
+      {!backups.loading && !backups.data?.length && <p className="muted">기록된 백업 실행이 없습니다.</p>}
+      <div className="backup-events">{backups.data?.map(item => <div key={item.id}><time>{dateLabel(item.created_at)}</time><strong>{item.status === 'success' ? '성공' : '실패'}</strong><span>{item.message}</span></div>)}</div>
+    </section>
+  </div>;
+}
