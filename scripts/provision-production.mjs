@@ -7,18 +7,20 @@ const api = accountAPI();
 const output = process.env.CW_WORKER_SECRETS_FILE;
 if (!output) throw new Error('CW_WORKER_SECRETS_FILE에 임시 파일 경로를 지정해 주세요.');
 const auth = process.env.CW_AUTH_MODE || 'passkey';
+const prepareOnly = process.env.CW_PREPARE_ONLY === 'true';
+if (!['passkey','access'].includes(auth)) throw new Error('CW_AUTH_MODE는 passkey 또는 access여야 합니다.');
 const secrets = {};
-if (auth === 'passkey') {
+if (!prepareOnly && auth === 'passkey') {
   if (!/^[a-f0-9]{64}$/.test(process.env.CW_PASSKEY_SETUP_CODE ?? '')) throw new Error('CW_PASSKEY_SETUP_CODE 시크릿을 등록해 주세요.');
   secrets.PASSKEY_SETUP_CODE = process.env.CW_PASSKEY_SETUP_CODE;
-} else if (auth === 'access') {
+} else if (!prepareOnly && auth === 'access') {
   for (const key of ['ACCESS_ISSUER','ACCESS_AUD','OWNER_EMAIL']) {
     if (!process.env[key]) throw new Error(key + ' 시크릿을 등록해 주세요.');
     secrets[key] = process.env[key];
   }
   if (!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(secrets.ACCESS_ISSUER)) throw new Error('ACCESS_ISSUER의 팀 주소를 확인해 주세요.');
-} else { throw new Error('CW_AUTH_MODE는 passkey 또는 access여야 합니다.'); }
-if (process.env.CW_BACKUP_TOKEN) {
+}
+if (!prepareOnly && process.env.CW_BACKUP_TOKEN) {
   if (process.env.CW_BACKUP_TOKEN.length < 32) throw new Error('CW_BACKUP_TOKEN은 최소 32자여야 합니다.');
   secrets.BACKUP_TOKEN = process.env.CW_BACKUP_TOKEN;
 }
@@ -73,6 +75,6 @@ if (id) {
   }
 }
 await writeProductionConfig({ id, host, bucket, auth });
-await writeFile(output, JSON.stringify(secrets), { flag: 'wx', mode: 0o600 });
-if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `host=${host}\nsite_url=https://${host}\nauth=${auth}\ncreated=${created}\n`);
-console.log(`배포 설정 준비: https://${host}`);
+if (!prepareOnly) await writeFile(output, JSON.stringify(secrets), { flag: 'wx', mode: 0o600 });
+if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `host=${host}\nsite_url=${prepareOnly ? '' : 'https://' + host}\nauth=${auth}\ncreated=${created}\n`);
+console.log(prepareOnly ? '운영 저장소 설정 준비 완료' : `배포 설정 준비: https://${host}`);
