@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Grid2X2, List, Plus, Search, Upload } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, Grid2X2, List, Plus, Search, Upload } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { catalog, goalProgress, kindList, seoulDate, seoulYear, spaces, statuses, type Kind, type Space } from '../shared/catalog';
 import type { Bootstrap, RecordInput, RecordSummary } from '../shared/types';
@@ -99,6 +99,7 @@ export function Room({ name, boot }: { name: Space | 'search' | 'trash'; boot: B
     <header className="page-heading"><h1>{title}</h1></header>
     {room && <div className="page-actions">
       {room === 'culture' && <a className="button primary" href={newUrl('review')}><Plus size={16} />감상 쓰기</a>}
+      {room === 'study' && <a className="button secondary" href="/app/study/library"><BookOpen size={16} />원전 서재</a>}
       {room === 'study' && <a className="button primary" href={newUrl('study_note')}><Plus size={16} />탐구 노트 쓰기</a>}
       {kinds.filter(item => !['study_note','source','review','goal_log','entry','scripture','space_entry'].includes(item)).map(item =>
         <a className={'button ' + (item === kinds[0] && room !== 'culture' ? 'primary' : 'secondary')} key={item}

@@ -5,5 +5,5 @@
   "goals", "goal_logs", "trackers", "tracker_entries",
   "scripture_progress", "personal_projects", "spaces", "space_entries",
   "record_versions", "record_tags", "record_links", "assets",
-  "record_assets", "album_items", "settings", "publications", "publication_details", "publication_images", "calendar_events", "backup_logs"
+  "record_assets", "album_items", "settings", "publications", "publication_details", "publication_images", "calendar_events", "reader_books", "reader_editions", "reader_positions", "reader_preferences", "reader_marks", "reader_links", "backup_logs"
 ]

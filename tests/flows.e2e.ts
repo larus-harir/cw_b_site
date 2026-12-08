@@ -247,7 +247,7 @@ test('multi-photo, ordered album, checked ZIP, split backup and fresh D1/R2 rest
     expect(backedUp.status, backedUp.stderr).toBe(0);
     const inputSQL = join(dir, 'native.sql');
     const schema = readFileSync('migrations/0001_records.sql', 'utf8');
-    const auth = ['0003_passkeys', '0004_publication_cleanup', '0006_feed_calendar', '0007_public_boundary_and_dashboard']
+    const auth = ['0003_passkeys', '0004_publication_cleanup', '0006_feed_calendar', '0007_public_boundary_and_dashboard', '0008_reader']
       .map(name => readFileSync('migrations/' + name + '.sql', 'utf8')).join('\n');
     writeFileSync(inputSQL, schema + auth + readFileSync(join(dir, 'export', 'database/database.sql'), 'utf8') +
       "INSERT INTO owner_sessions VALUES ('excluded-test-session', 42);");

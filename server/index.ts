@@ -1,5 +1,6 @@
 import { editorPhotos, listPublications, publicationLimit, publicationSources, publicImage, publicItem, publish, serializeSnapshot } from './publications';
 import { calendar } from './calendar';
+import { importLimit, reader } from './reader';
 import { imageCapacity, measureStorage, storageWarning } from './storage';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { authenticationOptions, logoutPasskey, passkeyState, registerPasskey, registrationOptions, verifyPasskey } from './passkeys';
@@ -68,6 +69,12 @@ app.use('/api/owner/*', async (c, next) => {
   if (!sameOrigin(c.req.raw)) return c.json({ error: '다른 사이트에서 보낸 요청을 처리할 수 없습니다.' }, 403);
   await next();
 });
+app.use('/api/owner/reader/import', bounded(importLimit));
+app.use('/api/owner/reader/*', async (c, next) => {
+  if (c.req.path.endsWith('/import')) return next();
+  return bounded(70_000)(c, next);
+});
+app.route('/api/owner/reader', reader);
 app.use('/api/owner/calendar/*', bounded(90_000));
 app.route('/api/owner/calendar', calendar);
 app.get('/api/owner/bootstrap', async c => c.json({ ...await bootstrap(c.env.DB), authMode: c.env.AUTH_MODE === 'passkey' ? 'passkey' : 'access' }));
@@ -286,6 +293,7 @@ app.get('/login', async c => {
 });
 app.get('*', async c => {
   const url = new URL(c.req.url);
+  if (url.pathname.startsWith('/reader-corpus/')) return c.notFound();
   if (url.pathname.startsWith('/assets/') || url.pathname === '/forest.webp') return c.env.WEB.fetch(c.req.raw);
   const publicRoute = url.pathname === '/' || url.pathname === '/public' || /^\/public\/[\da-f-]{36}$/i.test(url.pathname);
   if (!publicRoute && !(await isOwner(c.req.raw, c.env))) {

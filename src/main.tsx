@@ -17,6 +17,7 @@ import '@fontsource-variable/noto-sans-kr';
 import './style.css';
 
 const LoginPage = lazy(() => import('./login').then(module => ({ default: module.LoginPage })));
+const LibraryRoute = lazy(() => import('./library').then(module => ({ default: module.LibraryRoute })));
 const Room = lazy(() => import('./rooms').then(module => ({ default: module.Room })));
 const EditorPage = lazy(() => import('./editor').then(module => ({ default: module.EditorPage })));
 
@@ -49,6 +50,7 @@ function Workspace() {
   }, [menu]);
   const page = path[0] === 'app' ? path[1] ?? 'home' : 'home';
   const boot = load.data ?? ready;
+  const isLibrary = page === 'study' && path[2] === 'library';
 
   async function logout() {
     if (!confirm('로그아웃하면 이 브라우저에만 저장된 임시 초안이 삭제됩니다. 계속할까요?')) return;
@@ -94,6 +96,7 @@ function Workspace() {
         {load.error && <Notice error>{load.error} <button onClick={load.refresh}>다시 시도</button></Notice>}
         {boot && (page === 'settings' ? <SettingsPage boot={boot} refresh={load.refresh} /> :
           page === 'calendar' ? <Calendar /> :
+          isLibrary ? <Suspense fallback={<Notice>서재를 불러오는 중…</Notice>}><LibraryRoute edition={path[3]} /></Suspense> :
           page === 'record' || page === 'new' ? <Suspense fallback={<Notice>편집기를 불러오는 중…</Notice>}><EditorPage id={page === 'record' ? path[2] : undefined} boot={boot} /></Suspense> :
           page in spaces || page === 'search' || page === 'trash' ? <Suspense fallback={<Notice>기록을 불러오는 중…</Notice>}><Room name={page as Space | 'search' | 'trash'} boot={boot} /></Suspense> : <Home boot={boot} />)}
       </div>

@@ -58,7 +58,7 @@ def write_import(db, tables, destination):
 
 
 migrations = Path(__file__).resolve().parent.parent / "migrations"
-extra_schemas = ("0003_passkeys.sql", "0004_publication_cleanup.sql", "0005_r2_usage.sql", "0006_feed_calendar.sql", "0007_public_boundary_and_dashboard.sql")
+extra_schemas = ("0003_passkeys.sql", "0004_publication_cleanup.sql", "0005_r2_usage.sql", "0006_feed_calendar.sql", "0007_public_boundary_and_dashboard.sql", "0008_reader.sql")
 new_tables = {"publication_details", "publication_images", "calendar_events"}
 
 
@@ -73,6 +73,9 @@ def restore_records(db, data):
     table_names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")} - {"write_guard", "owner_passkeys", "owner_sessions", "owner_used_challenges", "publication_cleanup", "r2_usage"}
     if new_tables.isdisjoint(data):
         data.update({table: [] for table in sorted(new_tables)})
+    reader_tables = {name for name in table_names if name.startswith("reader_")}
+    if reader_tables.isdisjoint(data):
+        data.update({table: [] for table in sorted(reader_tables)})
     if set(data) != table_names:
         raise ValueError("DB 테이블 불일치")
     for table, rows in data.items():
@@ -110,8 +113,13 @@ def restore(root, destination, verify_only):
             if not item["image_key"].startswith("published/"):
                 raise ValueError("공개 이미지 경로가 올바르지 않음")
             required[item["image_key"]] = None
+    for edition in data.get("reader_editions", []):
+        key = f"reader/{edition['id']}"
+        required[key] = edition["digest"]
+        if files.get("assets/" + key, {}).get("bytes") != edition["byte_size"]:
+            raise ValueError("판본 파일 바이트 수 불일치")
     for key, digest in required.items():
-        if not re.fullmatch(r"(private|thumb|published)/[\da-f-]{36}", key):
+        if not re.fullmatch(r"(private|thumb|published|reader)/[\da-f-]{36}", key):
             raise ValueError("객체 식별자가 올바르지 않음")
         entry = files.get("assets/" + key)
         if not entry or digest and entry["sha256"] != digest:

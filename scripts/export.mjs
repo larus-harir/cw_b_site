@@ -18,7 +18,7 @@ if (origin.protocol !== 'https:' && !['localhost','127.0.0.1'].includes(origin.h
 const root = resolve(destination);
 const manifest = { format: 'cw_b_site', version: 1, createdAt: '', files: {} };
 const headers = { Authorization: 'Bearer ' + token };
-const known = /^(private|thumb|published)\/[\da-f-]{36}$/i;
+const known = /^(private|thumb|published|reader)\/[\da-f-]{36}$/i;
 const rooms = {
   memo: 'memo', writing: 'writing', study_project: 'study', study_note: 'study', source: 'study',
   work: 'culture', review: 'culture', photo: 'photography', album: 'photography', goal: 'yearly', goal_log: 'yearly',
@@ -127,6 +127,7 @@ try {
     }
     for (const publication of rows('publications')) if (publication.image_key) yield [publication.image_key, null];
     for (const image of rows('publication_images')) yield [image.image_key, null];
+    for (const edition of rows('reader_editions')) yield ['reader/' + edition.id, { digest: edition.digest, size: edition.byte_size }];
   }
   for (const [object, original] of objects()) {
     if (!known.test(object)) throw new Error('잘못된 객체 경로입니다.');

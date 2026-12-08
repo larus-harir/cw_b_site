@@ -1,3 +1,4 @@
+import { StudyLibraryEntry } from './library';
 import { ArrowDown, ArrowLeft, ArrowUp, Download, Eye, Focus, History, ImagePlus, MoreHorizontal, Pin, Save, Star, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { catalog, kindList, seoulDate, studyTemplate, type Kind } from '../shared/catalog';
@@ -459,6 +460,8 @@ function Editor({ boot, server, create }: { boot: Bootstrap; server?: SiteRecord
     {!focus && saved && record.year && (record.kind === 'goal' || record.kind === 'reflection') &&
       <AnnualLinks year={record.year} id={saved.id} goal={record.kind === 'goal'}
         category={boot.categories.find(category => category.id === record.category_id)?.name ?? ''} />}
+    {!focus && saved && (record.kind === 'goal' || record.kind === 'study_project' || record.kind === 'study_note') &&
+      <StudyLibraryEntry recordId={saved.id} type={record.kind} />}
     {!focus && <details className="record-more">
       <summary><MoreHorizontal size={18} aria-hidden />더보기</summary>
       <div className="record-more-panel">
