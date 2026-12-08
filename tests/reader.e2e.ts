@@ -12,8 +12,8 @@ const library = site + '/app/study/library';
 const api = site + '/api/owner/reader';
 const headers = { Origin: site };
 
-async function selectPassage(page: Page) {
-  const passage = page.locator('[data-reader-paragraph]').first();
+async function selectPassage(page: Page, index = 0) {
+  const passage = page.locator('[data-reader-paragraph]').nth(index);
   await passage.scrollIntoViewIfNeeded();
   return passage.evaluate(node => {
     const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
@@ -131,7 +131,7 @@ test('finds notes, creates a linked research note, exports citations and links t
   expect(exported.records).toContainEqual(expect.objectContaining({ id: noteId, kind: 'study_note' }));
   expect(exported.links).toContainEqual(expect.objectContaining({ note_id: noteId }));
   await page.goto(site + '/app/record/00000000-0000-4000-8000-000000000006');
-  await expect(page.getByRole('link', { name: /순수이성비판 이어 읽기/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /순수이성비판 한국어 읽기/ })).toBeVisible();
   const goal = await (await request.get(site + '/api/owner/records/00000000-0000-4000-8000-000000000006')).json();
   expect(goal.details.status).toBe('예정');
   const books: ShelfBook[] = await (await request.get(api)).json();
@@ -205,4 +205,60 @@ test('imports private EPUB and HTML editions, retains earlier anchors and restor
       expect(readFileSync(join(restored, 'objects/reader', editionId)).subarray(-original.length)).toEqual(original);
     } finally { db.close(); }
   } finally { rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('defaults to Korean while retaining foreign progress and opens the exact source paragraph with private annotations', async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 820 });
+  await page.goto(library);
+  const works = [
+    { name: '순수이성비판', ko: 'kant-ko-b', original: 'kant-b', paragraph: 0 },
+    { name: '차라투스트라는 이렇게 말했다', ko: 'nietzsche-ko', original: 'nietzsche-de', paragraph: 1 },
+    { name: '수상록', ko: 'montaigne-ko', original: 'montaigne-fr', paragraph: 0 },
+  ];
+  for (const work of works) {
+    await page.goto(library);
+    const card = page.locator('.library-book').filter({ has: page.getByRole('heading', { name: work.name, exact: true }) });
+    await card.getByRole('link', { name: '한국어 읽기', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp('/' + work.ko + '$'));
+    await expect(page.locator('.reader-text').first()).toHaveAttribute('lang', 'ko');
+    await expect(page.locator('.reader-reference-status')).toContainText('나머지 절 번역 대기');
+    const { edition } = await (await request.get(api + '/edition/' + work.ko)).json() as { edition: Edition };
+    const chapter = edition.chapters[0].id;
+    const sourceBody = await (await request.get(api + '/edition/' + work.original + '/chapter/' + chapter)).json();
+    await selectPassage(page, work.paragraph);
+    await page.getByRole('button', { name: '대응 원문 보기' }).click();
+    const dialog = page.getByRole('dialog', { name: '대응 원문' });
+    await expect(dialog.locator('.reader-original-text')).toHaveText(sourceBody.paragraphs[work.paragraph]);
+    await expect(dialog.getByRole('link', { name: '원전에서 열기' })).toHaveAttribute('href',
+      '/app/study/library/' + work.original + '?chapter=' + chapter + '&paragraph=' + work.paragraph);
+    await dialog.getByRole('button', { name: '닫기' }).click();
+    await page.getByRole('button', { name: '하이라이트', exact: true }).click();
+    await expect(page.locator('.reader-highlight')).toHaveCount(1);
+    await selectPassage(page, work.paragraph);
+    await page.getByRole('button', { name: '주석 작성' }).click();
+    await page.getByRole('dialog').getByLabel('개인 주석').fill('한국어 본문에서 읽고 남긴 해석');
+    await page.getByRole('dialog').getByLabel('유형').selectOption('나의 해석');
+    await page.getByRole('button', { name: '주석 저장' }).click();
+    await expect(page.locator('.reader-note-number')).toHaveCount(2);
+    await page.reload();
+    await expect(page.locator('.reader-note-number')).toHaveCount(2);
+    const marks = await currentMarks(request, edition.bookId);
+    expect(marks).toContainEqual(expect.objectContaining({ edition_id: work.ko, version: edition.chapters[0].anchorVersion,
+      type: '나의 해석', body: '한국어 본문에서 읽고 남긴 해석' }));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  }
+  await page.goto(library + '/montaigne-ko?chapter=9');
+  await selectPassage(page, 1);
+  await page.getByRole('button', { name: '대응 원문 보기' }).click();
+  const verse = page.getByRole('dialog', { name: '대응 원문' });
+  await expect(verse.locator('.reader-original-text')).toContainText('Sicut aquae tremulum');
+  await expect(verse.getByRole('link', { name: '출처 원문 열기' })).toHaveAttribute('href', /oldid=1875557$/);
+  await verse.getByRole('button', { name: '닫기' }).click();
+  await page.getByRole('button', { name: '닫기', exact: true }).click();
+  await page.getByLabel('병렬 보기', { exact: true }).selectOption('montaigne-fr');
+  await expect(page.locator('.reader-translation')).toContainText('Sicut aquae tremulum');
+  const foreign = await (await request.get(api + '/edition/kant-a')).json();
+  expect(foreign.position?.chapter).toBe('5');
+  const blocked = await request.get('http://127.0.0.1:3311/api/owner/reader/edition/kant-ko-b/chapter/4/source?paragraph=0');
+  expect(blocked.status()).toBe(401);
 });

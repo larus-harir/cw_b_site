@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, Bookmark, BookOpen, Columns2, Highlighter, List, Maximize, Search, Settings2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import {
-  markTypes, readerDefaults, readingProgress,
+  markTypes, readerAnchorVersion, readerDefaults, readingProgress,
   type Chapter, type Edition, type Mark, type MarkStyle, type MarkType, type Position, type Preferences, type Selection, type ShelfBook,
 } from '../shared/reader';
 import { download, json, message, request, useLoad } from './client';
@@ -13,6 +13,8 @@ import { pieces, selectedText } from './reader-selection';
 type Panel = 'toc' | 'search' | 'notes' | 'settings';
 type EditionPayload = { edition: Edition; position?: Position };
 type Result = { chapter: string; title: string; paragraph: number; excerpt: string };
+type OriginalPassage = { edition: string; label: string; language: string; chapter: string; title: string;
+  paragraph: number; text: string; citation?: string; source: string; restoredSource: boolean };
 type MarksPage = { items: Mark[]; next: number | null };
 const marksPath = (params: Record<string, string>) => readerApi + '/marks?' + new URLSearchParams(params);
 const editionPath = (id: string) => readerApi + '/edition/' + id;
@@ -46,6 +48,7 @@ function ReadingRoom({ payload, book, syncedSettings, settingsError }: {
   const [parallelChapter, setParallelChapter] = useState('');
   const [readingIndex, setReadingIndex] = useState(0);
   const [selection, setSelection] = useState<Selection>();
+  const [referencePassage, setReferencePassage] = useState<Selection>();
   const [draft, setDraft] = useState<{ selection: Selection; style: MarkStyle }>();
   const [open, setOpen] = useState<string>();
   const [error, setError] = useState('');
@@ -60,11 +63,23 @@ function ReadingRoom({ payload, book, syncedSettings, settingsError }: {
   const marks = useLoad<MarksPage>(marksPath({ book: edition.bookId, edition: edition.id, chapter, inline: '1', revision: String(markRevision) }));
   const comparison = useLoad<EditionPayload>(compare ? editionPath(compare) : undefined);
   const chapterInfo = edition.chapters.find(item => item.id === chapter)!;
-  const matching = chapterInfo.parallel && comparison.data?.edition.chapters.find(item => item.parallel === chapterInfo.parallel)?.id;
+  const anchorVersion = chapterInfo.anchorVersion ?? edition.version;
+  const reference = edition.reference;
+  const sourceToc = useLoad<EditionPayload>(panel === 'toc' && reference && reference.translatedSections < reference.totalSections ?
+    editionPath(reference.editionId) : undefined);
+  const missing = reference && sourceToc.data?.edition.version === reference.version ?
+    sourceToc.data.edition.chapters.filter(item => !edition.chapters.some(available => available.id === item.id)) : [];
+  const pairedSource = reference && comparison.data?.edition.id === reference.editionId &&
+    comparison.data.edition.version === reference.version;
+  const matching = pairedSource ? chapter : chapterInfo.parallel &&
+    comparison.data?.edition.chapters.find(item => item.parallel === chapterInfo.parallel)?.id;
+  const original = useLoad<OriginalPassage>(referencePassage && reference ?
+    editionPath(edition.id) + '/chapter/' + chapter + '/source?paragraph=' + referencePassage.paragraph : undefined);
   const selectedComparison = parallelChapter || matching || '';
-  const translated = useLoad<Chapter>(compare && selectedComparison ? editionPath(compare) + '/chapter/' + selectedComparison : undefined);
-  const validMarks = useMemo(() => (marks.data?.items ?? []).filter(mark => mark.version === edition.version &&
-    (mark.style === 'bookmark' || content.data?.paragraphs[mark.paragraph]?.slice(mark.start, mark.end) === mark.quote)), [marks.data, content.data, edition.version]);
+  const sourceChapter = pairedSource && selectedComparison === chapter ? content.data?.referenceText : undefined;
+  const translated = useLoad<Chapter>(compare && selectedComparison && !sourceChapter ? editionPath(compare) + '/chapter/' + selectedComparison : undefined);
+  const validMarks = useMemo(() => (marks.data?.items ?? []).filter(mark => mark.version === anchorVersion &&
+    (mark.style === 'bookmark' || content.data?.paragraphs[mark.paragraph]?.slice(mark.start, mark.end) === mark.quote)), [marks.data, content.data, anchorVersion]);
   const activeMark = validMarks.find(mark => mark.id === open);
   const numbered = useMemo(() => new Map(validMarks.filter(mark => mark.style !== 'bookmark').map((mark, index) => [mark.id, index + 1])), [validMarks]);
   const byParagraph = useMemo(() => {
@@ -84,7 +99,7 @@ function ReadingRoom({ payload, book, syncedSettings, settingsError }: {
     const url = new URL(location.href);
     url.searchParams.set('chapter', target); url.searchParams.set('paragraph', String(paragraph));
     history.replaceState(history.state, '', url);
-    setOpen(undefined); setDraft(undefined); setSelection(undefined);
+    setOpen(undefined); setDraft(undefined); setSelection(undefined); setReferencePassage(undefined);
   }
 
   useEffect(() => {
@@ -115,7 +130,7 @@ function ReadingRoom({ payload, book, syncedSettings, settingsError }: {
   useEffect(() => {
     if (!content.data) return;
     const save = () => void request(editionPath(edition.id) + '/position',
-      { ...json('PUT', { chapter, paragraph: readingIndex, version: edition.version }), keepalive: true })
+      { ...json('PUT', { chapter, paragraph: readingIndex, version: anchorVersion }), keepalive: true })
       .catch(() => setError('읽기 위치를 동기화하지 못했습니다.'));
     let pending = true;
     const flush = () => {
@@ -124,7 +139,7 @@ function ReadingRoom({ payload, book, syncedSettings, settingsError }: {
     const timeout = window.setTimeout(flush, 750);
     window.addEventListener('pagehide', flush);
     return () => { window.clearTimeout(timeout); window.removeEventListener('pagehide', flush); };
-  }, [content.data, chapter, readingIndex, edition.id, edition.version]);
+  }, [content.data, chapter, readingIndex, edition.id, anchorVersion]);
 
   useEffect(() => {
     if (!content.data) return;
@@ -141,7 +156,7 @@ function ReadingRoom({ payload, book, syncedSettings, settingsError }: {
   async function saveMark(style: MarkStyle, passage: Selection, type: MarkType = '메모', body = '', connect = false) {
     setSaving(true); setError(''); setStatus('');
     try {
-      const saved = await request<{ id: string }>(readerApi + '/marks', json('POST', { edition: edition.id, chapter, version: edition.version,
+      const saved = await request<{ id: string }>(readerApi + '/marks', json('POST', { edition: edition.id, chapter, version: anchorVersion,
         style, type, body, ...passage }));
       setDraft(undefined); setSelection(undefined);
       window.getSelection()?.removeAllRanges(); refreshMarks();
@@ -173,7 +188,7 @@ function ReadingRoom({ payload, book, syncedSettings, settingsError }: {
     <header className="reader-heading">
       <div><a className="back" href={libraryPath}><ArrowLeft size={15} />원전 서재</a>
         <h1>{book?.title ?? edition.label}</h1><p>{edition.label}{book?.author ? ' · ' + book.author : ''}</p></div>
-      <div className="reader-progress"><label>읽은 위치 {estimate}%<progress max={100} value={estimate} /></label></div>
+      <div className="reader-progress"><label>{reference ? '번역분 읽은 위치' : '읽은 위치'} {estimate}%<progress max={100} value={estimate} /></label></div>
     </header>
     <div className="reader-tools field-line" aria-label="읽기 도구">
       {toolbar('toc','목차',<List size={16} />)}
@@ -184,6 +199,10 @@ function ReadingRoom({ payload, book, syncedSettings, settingsError }: {
       <button disabled={saving || !content.data} onClick={() => void saveMark('bookmark', { paragraph: readingIndex, start: 0, end: 0, quote: '' })}>
         <Bookmark size={16} />책갈피</button>
     </div>
+    {reference && <p className="reader-reference-status">
+      <strong>AI 참고 번역</strong> · {edition.coverage} · 원전 전자본 {reference.totalSections}개 절 중 {reference.translatedSections}개 번역
+      {reference.translatedSections < reference.totalSections && ' · 나머지 절 번역 대기'}
+    </p>}
     <div className="reader-editions field-line">
       {!!book && <label>판본<select aria-label="판본" value={edition.id} onChange={event => { location.href = readingUrl(event.target.value); }}>
         {book.editions.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>}
@@ -200,7 +219,12 @@ function ReadingRoom({ payload, book, syncedSettings, settingsError }: {
           {edition.chapters.map(item => <li key={item.id}><button aria-current={item.id === chapter ? 'location' : undefined} onClick={() => {
             navigate(item.id);
             if (matchMedia('(max-width: 900px)').matches) setPanel(undefined);
-          }}>{item.title}</button></li>)}</ol></>}
+          }}>{item.title}</button></li>)}</ol>
+          {missing.length > 0 && <details className="editor-details">
+            <summary>미번역 절 {missing.length}개</summary>
+            <ul className="reader-missing-toc" lang={reference?.language}>{missing.map(item => <li key={item.id}>{item.title}</li>)}</ul>
+          </details>}
+        </>}
         {panel === 'search' && <SearchPanel edition={edition.id} jump={(target, para) => { navigate(target, para); setPanel(undefined); }} />}
         {panel === 'notes' && <NotesPanel book={book} edition={edition} chapter={chapter} revision={markRevision} changed={refreshMarks} linkMark={linkMark}
           jump={mark => {
@@ -257,13 +281,13 @@ function ReadingRoom({ payload, book, syncedSettings, settingsError }: {
             {!selectedComparison && comparison.data && <p className="muted">대응이 확인된 장이 없으면 비교할 장을 직접 고를 수 있습니다.</p>}
             {translated.error && <Notice error>{translated.error}</Notice>}
             {translated.loading && <Notice>비교 판본을 불러오는 중…</Notice>}
-            {translated.data?.paragraphs.map((text, index) => <p key={index}>{text}</p>)}
+            {(sourceChapter?.paragraphs ?? translated.data?.paragraphs)?.map((text, index) => <p key={index}>{text}</p>)}
           </article>}
         </div>
         <div className="reader-page-turn">
-          <button disabled={chapterIndex <= 0} onClick={() => navigate(edition.chapters[chapterIndex - 1].id)}><ArrowLeft size={17} />이전 장·절</button>
-          <span>{chapterIndex + 1} / {edition.chapters.length}</span>
-          <button disabled={chapterIndex >= edition.chapters.length - 1} onClick={() => navigate(edition.chapters[chapterIndex + 1].id)}>다음 장·절<ArrowRight size={17} /></button>
+          <button disabled={chapterIndex <= 0} onClick={() => navigate(edition.chapters[chapterIndex - 1].id)}><ArrowLeft size={17} />{reference ? '이전 번역 절' : '이전 장·절'}</button>
+          <span>{reference ? '번역된 절 ' : ''}{chapterIndex + 1} / {edition.chapters.length}</span>
+          <button disabled={chapterIndex >= edition.chapters.length - 1} onClick={() => navigate(edition.chapters[chapterIndex + 1].id)}>{reference ? '다음 번역 절' : '다음 장·절'}<ArrowRight size={17} /></button>
         </div>
         <EditionCredits edition={edition} />
         {book?.projectId && <div className="field-line reader-related">
@@ -273,13 +297,27 @@ function ReadingRoom({ payload, book, syncedSettings, settingsError }: {
         </div>}
       </div>
     </div>
-    {selection && !draft && <div className="reader-selection field-line" aria-label="선택 구절 도구" onMouseDown={event => event.preventDefault()}>
+    {selection && !draft && !referencePassage && <div className="reader-selection field-line" aria-label="선택 구절 도구" onMouseDown={event => event.preventDefault()}>
       <button disabled={saving} onClick={() => void saveMark('highlight', selection)}>하이라이트</button>
       <button disabled={saving} onClick={() => void saveMark('underline', selection)}>밑줄</button>
       <button className="primary" onClick={() => setDraft({ selection, style: 'note' })}>주석 작성</button>
       <button onClick={() => quoteCitation(selection)}>인용 복사</button>
+      {reference && <button onClick={() => setReferencePassage(selection)}>대응 원문 보기</button>}
       <button disabled={saving} onClick={() => void saveMark('highlight', selection, '메모', '', true)}>탐구 노트 연결</button>
       <button onClick={() => { setSelection(undefined); window.getSelection()?.removeAllRanges(); }}>닫기</button>
+    </div>}
+    {referencePassage && <div className="reader-selection reader-compose reader-original" role="dialog" aria-label="대응 원문">
+      <div className="section-head"><h3>대응 원문 문단</h3><button onClick={() => setReferencePassage(undefined)}>닫기</button></div>
+      <blockquote lang="ko">{referencePassage.quote}</blockquote>
+      {original.loading && <Notice>원문을 불러오는 중…</Notice>}
+      {original.error && <Notice error>{original.error} <button onClick={original.refresh}>다시 시도</button></Notice>}
+      {original.data && <>
+        <p className="muted">{[original.data.label, original.data.title, original.data.citation, '문단 ' + (original.data.paragraph + 1)].filter(Boolean).join(' · ')}</p>
+        <p className="reader-original-text" lang={original.data.language}>{original.data.text}</p>
+        {original.data.restoredSource ?
+          <a className="text-link" href={original.data.source} rel="noreferrer" target="_blank">출처 원문 열기<ArrowRight size={15} /></a> :
+          <a className="text-link" href={readingUrl(original.data.edition, original.data.chapter, original.data.paragraph)}>원전에서 열기<ArrowRight size={15} /></a>}
+      </>}
     </div>}
     {draft && <div className="reader-selection reader-compose" role="dialog" aria-label="개인 주석 편집">
       <blockquote>{draft.selection.quote}</blockquote>
@@ -299,8 +337,8 @@ function EditionCredits({ edition }: { edition: Edition }) {
         ? <a className="text-link" href={edition.source} target="_blank" rel="noreferrer">{edition.source}</a> : edition.source}</dd></>}
     </dl>
     {edition.originalName && <a className="text-link" href={editionPath(edition.id) + '/original'}>보관한 전자책 원본 다운로드</a>}
-    {edition.id === 'montaigne-fr' && <p><a className="text-link" href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
-      {' · 위키문헌 기여자의 전사를 사용했습니다. 리더용으로 문단의 공백을 정리하고 그림을 생략했습니다.'}</p>}
+    {(edition.id === 'montaigne-fr' || edition.reference?.editionId === 'montaigne-fr') && <p><a className="text-link" href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
+      {' · 위키문헌 기여자의 보르도본 전사를 사용했습니다. 리더용으로 문단의 공백을 정리하고 그림을 생략했습니다.'}</p>}
   </details>;
 }
 
@@ -350,7 +388,7 @@ function MarkCard({ mark, edition, changed, jump }: { mark: Mark; edition: Editi
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const current = mark.edition_id === edition.id;
-  const resolved = !current || mark.version === edition.version;
+  const resolved = !current || mark.version === readerAnchorVersion(edition, mark.chapter);
   async function mutate(action: () => Promise<unknown>) {
     setBusy(true); setError('');
     try { await action(); setEditing(false); changed(); }

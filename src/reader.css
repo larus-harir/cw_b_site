@@ -91,3 +91,11 @@
 
 .reader-source-reference { color: var(--reading-link); padding-inline: 3px; }
 .reader-source-notes p { scroll-margin-top: 100px; }
+
+.library-edition small,
+.reader-reference-status { color: var(--text-secondary); font-size: 13px; }
+.library-edition small { display: block; padding: 0 0 8px; line-height: 1.45; }
+.reader-reference-status { margin: 10px 0 12px; padding-inline-start: 10px; border-inline-start: 2px solid var(--accent-strong); }
+.reader-original-text { color: var(--text-primary); line-height: 1.7; overflow-wrap: anywhere; }
+.reader-missing-toc { padding-inline-start: 20px; color: var(--text-secondary); font-size: 13px; }
+.reader-missing-toc li { margin-block: 6px; }

@@ -1,6 +1,6 @@
 import { BookOpen, ArrowRight, ArrowLeft, FileUp } from 'lucide-react';
 import { lazy, Suspense, useState, type FormEvent } from 'react';
-import type { EditionInfo, Mark, ShelfBook } from '../shared/reader';
+import { isKorean, type EditionInfo, type Mark, type ShelfBook } from '../shared/reader';
 import { editUrl } from './navigation';
 import { owner, request, useLoad, message } from './client';
 import { Notice, RecordPicker } from './components';
@@ -28,23 +28,29 @@ function Library() {
     {shelf.loading && <Notice>서재를 불러오는 중…</Notice>}
     {shelf.error && <Notice error>{shelf.error} <button onClick={shelf.refresh}>다시 시도</button></Notice>}
     <div className="library-books">
-      {shelf.data?.map(book => <article className="library-book" key={book.id}>
-        <div className="library-book-title"><BookOpen size={23} aria-hidden /><div>
-          <p>{book.author || '저자 미입력'}</p><h2>{book.title}</h2></div></div>
-        <div className="library-book-editions">{book.editions.map(edition =>
-          <a className="text-link" key={edition.id} href={readingUrl(edition.id)}>{edition.label}<ArrowRight size={14} /></a>)}</div>
-        <div className="library-book-activity">
-          {book.position && <span>최근 {book.position.chapter}번째 절 · {book.progress}%</span>}
-          <span>개인 표시 {book.marks}개</span>
-        </div>
-        <div className="field-line">
-          {book.editions[0] && <a className="button primary" href={readingUrl(book.position?.edition_id ?? book.editions[0].id)}>
-            {book.position ? '이어 읽기' : '읽기 시작'}</a>}
-          {book.editions[0] && <a className="button secondary" href={readingUrl(book.position?.edition_id ?? book.editions[0].id) + '?panel=notes'}>
-            주석 보기</a>}
-          {book.projectId && <a className="text-link" href={editUrl(book.projectId)}>탐구 프로젝트</a>}
-        </div>
-      </article>)}
+      {shelf.data?.map(book => {
+        const preferred = book.editions.find(item => item.id === book.position?.edition_id) ?? book.editions[0];
+        return <article className="library-book" key={book.id}>
+          <div className="library-book-title"><BookOpen size={23} aria-hidden /><div>
+            <p>{book.author || '저자 미입력'}</p><h2>{book.title}</h2></div></div>
+          <div className="library-book-editions">{book.editions.map(edition =>
+            <div className="library-edition" key={edition.id}>
+              <a className="text-link" href={readingUrl(edition.id)}>{edition.label}<ArrowRight size={14} /></a>
+              {edition.reference && <small>{edition.coverage} · {edition.reference.translatedSections}/{edition.reference.totalSections}개 절 번역</small>}
+            </div>)}</div>
+          <div className="library-book-activity">
+            {book.position && <span>최근 원전 절 번호 {book.position.chapter} · {book.progress}%</span>}
+            <span>개인 표시 {book.marks}개</span>
+          </div>
+          <div className="field-line">
+            {preferred && <a className="button primary" href={readingUrl(preferred.id)}>
+              {isKorean(preferred) ? book.position ? '한국어 이어 읽기' : '한국어 읽기' : book.position ? '이어 읽기' : '읽기 시작'}</a>}
+            {book.editions[0] && <a className="button secondary" href={readingUrl(book.position?.edition_id ?? book.editions[0].id) + '?panel=notes'}>
+              주석 보기</a>}
+            {book.projectId && <a className="text-link" href={editUrl(book.projectId)}>탐구 프로젝트</a>}
+          </div>
+        </article>;
+      })}
     </div>
   </main>;
 }
@@ -113,7 +119,7 @@ export function StudyLibraryEntry({ recordId, type }: { recordId: string; type: 
   return <section className="reader-links" aria-label="연결된 원전">
     <h2>연결된 원전</h2>
     {filtered.map(book => book.editions[0] && <div className="field-line" key={book.id}>
-      <a className="text-link" href={readingUrl(book.position?.edition_id ?? book.editions[0].id)}>{book.title} {book.position ? '이어 읽기' : '읽기'}<ArrowRight size={15} /></a>
+      <a className="text-link" href={readingUrl(book.position?.edition_id ?? book.editions[0].id)}>{book.title} {isKorean(book.editions[0]) ? '한국어 ' : ''}{book.position ? '이어 읽기' : '읽기'}<ArrowRight size={15} /></a>
       <a className="text-link" href={readingUrl(book.position?.edition_id ?? book.editions[0].id) + '?panel=notes'}>주석 보기</a>
       {type === 'goal' && book.projectId && <a className="text-link" href={editUrl(book.projectId)}>탐구 프로젝트</a>}
     </div>)}

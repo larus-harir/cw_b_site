@@ -1,12 +1,23 @@
 export type Book = { id: string; title: string; author: string; projectId: string | null; goalId?: string | null };
-export type ChapterInfo = { id: string; title: string; characters: number; paragraphCount: number; source?: string; parallel?: string };
+export type ChapterInfo = { id: string; title: string; characters: number; paragraphCount: number; source?: string; parallel?: string; anchorVersion?: string };
+export type ReferenceSource = {
+  editionId: string; version: string; language: string; label: string; translatedSections: number; totalSections: number;
+};
 export type EditionInfo = {
   id: string; bookId: string; label: string; language: string; translator: string; year: string;
-  source: string; license: string; acquired: string; coverage: string; version: string; originalName?: string;
+  source: string; license: string; acquired: string; coverage: string; version: string; originalName?: string; reference?: ReferenceSource;
 };
 export type Edition = EditionInfo & { chapters: ChapterInfo[] };
+export function readerAnchorVersion(edition: Edition, chapterId: string) {
+  const chapter = edition.chapters.find(item => item.id === chapterId);
+  return chapter ? chapter.anchorVersion ?? edition.version : undefined;
+}
+export function isKorean(edition: Pick<EditionInfo, 'language'>) {
+  return edition.language === 'ko' || edition.language.startsWith('ko-');
+}
 export type SourceNote = { label: string; text: string; role: 'author' | 'translator' | 'edition'; paragraph?: number };
-export type Chapter = { paragraphs: string[]; notes?: SourceNote[]; citations?: Record<number, string> };
+export type Chapter = { paragraphs: string[]; notes?: SourceNote[]; citations?: Record<number, string>;
+  referenceText?: { paragraphs: string[]; source: string } };
 export type Position = { edition_id: string; book_id: string; version: string; chapter: string; paragraph: number; updated_at: string };
 export type ShelfBook = Book & { editions: EditionInfo[]; position?: Position; progress: number; marks: number };
 export const markTypes = ['메모','나의 생각','나의 해석','개념 정리','의문','비판 및 반론','참고문헌','번역 비교'] as const;

@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import catalog from '../library/catalog.json';
 import {
-  markTypes, mightContain, normalizedSearch, readerDefaults, readingProgress, signatureBytes, trigramBits,
+  isKorean, markTypes, mightContain, normalizedSearch, readerAnchorVersion, readerDefaults, readingProgress, signatureBytes, trigramBits,
   type Book, type Chapter, type Edition, type EditionInfo, type Mark, type Position, type ShelfBook,
 } from '../shared/reader';
 import type { Env } from './auth';
@@ -35,7 +35,7 @@ const noteFields = z.object({ type: z.enum(markTypes), body: z.string().max(16_0
 const originalNames = /\.(?:epub|txt|md|markdown|html|htm)$/i;
 const bytes = new TextEncoder();
 const now = () => new Date().toISOString();
-const editionOrder = (item: EditionInfo) => item.language === 'ko' ? 0 : item.translator ? 2 : 1;
+const editionOrder = (item: EditionInfo) => isKorean(item) ? item.reference ? 1 : 0 : item.translator ? 3 : 2;
 export const readerKey = (edition: string) => 'reader/' + edition;
 
 async function source(env: Env, url: string, route: string) {
@@ -85,14 +85,17 @@ reader.get('/', async c => {
     DB.prepare('SELECT record_id,goal_id FROM study_projects JOIN records ON id=record_id WHERE records.deleted_at IS NULL'),
   ]);
   const books = [...catalog.books, ...custom.results as unknown as Book[]];
-  const options = [...catalog.editions, ...editions.results.map(row => JSON.parse(String(row.metadata)) as EditionInfo)];
+  const options: EditionInfo[] = [...catalog.editions, ...editions.results.map(row => JSON.parse(String(row.metadata)) as EditionInfo)];
   const allPositions = positions.results as unknown as Position[];
   const result: ShelfBook[] = await Promise.all(books.map(async book => {
-    const position = allPositions.find(row => row.book_id === book.id);
+    const bookEditions = options.filter(edition => edition.bookId === book.id).sort((a, b) => editionOrder(a) - editionOrder(b));
+    const preferred = bookEditions.some(isKorean) ? bookEditions.filter(isKorean) : bookEditions;
+    const recent = allPositions.find(row => row.book_id === book.id && preferred.some(edition => edition.id === row.edition_id));
     const goalId = goals.results.find(row => row.record_id === book.projectId)?.goal_id as string | null | undefined;
-    const latest = position ? (await loadEdition(c.env, c.req.url, position.edition_id)).edition : undefined;
-    return { ...book, goalId, editions: options.filter(edition => edition.bookId === book.id).sort((a, b) => editionOrder(a) - editionOrder(b)), position,
-      progress: latest?.version === position?.version && latest ? readingProgress(latest.chapters, position) : 0,
+    const latest = recent ? (await loadEdition(c.env, c.req.url, recent.edition_id)).edition : undefined;
+    const position = recent && latest && readerAnchorVersion(latest, recent.chapter) === recent.version ? recent : undefined;
+    return { ...book, goalId, editions: bookEditions, position,
+      progress: latest ? readingProgress(latest.chapters, position) : 0,
       marks: Number(marks.results.find(row => row.book_id === book.id)?.total ?? 0) };
   }));
   return c.json(result);
@@ -107,7 +110,7 @@ reader.get('/', async c => {
 }).get('/edition/:edition', async c => {
   const { edition } = await loadEdition(c.env, c.req.url, editionId.parse(c.req.param('edition')));
   const position = await c.env.DB.prepare('SELECT * FROM reader_positions WHERE edition_id=?').bind(edition.id).first<Position>();
-  return c.json({ edition, position: position?.version === edition.version ? position : null });
+  return c.json({ edition, position: position && readerAnchorVersion(edition, position.chapter) === position.version ? position : null });
 }).get('/edition/:edition/original', async c => {
   const key = editionId.parse(c.req.param('edition'));
   const layout = await customLayout(c.env, key);
@@ -118,16 +121,37 @@ reader.get('/', async c => {
 }).get('/edition/:edition/chapter/:chapter', async c => {
   const { edition, layout } = await loadEdition(c.env, c.req.url, editionId.parse(c.req.param('edition')));
   return c.json(await loadChapter(c.env, c.req.url, edition, chapterId.parse(c.req.param('chapter')), layout));
+}).get('/edition/:edition/chapter/:chapter/source', async c => {
+  const key = editionId.parse(c.req.param('edition'));
+  const chapterIdValue = chapterId.parse(c.req.param('chapter'));
+  const paragraph = z.coerce.number().int().min(0).max(3000).parse(c.req.query('paragraph'));
+  const { edition } = await loadEdition(c.env, c.req.url, key);
+  const reference = edition.reference;
+  const local = edition.chapters.find(item => item.id === chapterIdValue);
+  if (!reference || !local || paragraph >= local.paragraphCount) throw new InputError('대응하는 원전 문단을 찾을 수 없습니다.', 404);
+  const { edition: original, layout } = await loadEdition(c.env, c.req.url, reference.editionId);
+  const originalChapter = original.chapters.find(item => item.id === chapterIdValue);
+  if (original.version !== reference.version || !originalChapter) {
+    throw new InputError('이 판본에서 원전 문단의 대응 관계를 확인할 수 없습니다.', 409);
+  }
+  const translation = await loadChapter(c.env, c.req.url, edition, chapterIdValue);
+  const supplement = translation.referenceText;
+  const document = supplement ? undefined : await loadChapter(c.env, c.req.url, original, chapterIdValue, layout);
+  const passages = supplement?.paragraphs ?? document?.paragraphs;
+  if (passages?.length !== local.paragraphCount) throw new InputError('이 판본에서 원전 문단의 대응 관계를 확인할 수 없습니다.', 409);
+  return c.json({ edition: original.id, label: original.label, language: original.language, chapter: originalChapter.id,
+    title: originalChapter.title, paragraph, text: passages[paragraph], citation: document?.citations?.[paragraph],
+    source: supplement?.source ?? originalChapter.source ?? original.source, restoredSource: Boolean(supplement) });
 }).put('/edition/:edition/position', async c => {
   const { edition } = await loadEdition(c.env, c.req.url, editionId.parse(c.req.param('edition')));
   const position = z.object({ chapter: chapterId, paragraph: z.number().int().min(0).max(3000),
     version: z.string().length(64) }).parse(await c.req.json());
-  if (position.version !== edition.version || !edition.chapters.some(item => item.id === position.chapter && position.paragraph < item.paragraphCount)) {
+  if (position.version !== readerAnchorVersion(edition, position.chapter) || !edition.chapters.some(item => item.id === position.chapter && position.paragraph < item.paragraphCount)) {
     throw new InputError('판본 위치를 다시 확인해 주세요.', 409);
   }
   await c.env.DB.prepare(`INSERT INTO reader_positions VALUES (?,?,?,?,?,?) ON CONFLICT(edition_id)
     DO UPDATE SET version=excluded.version, chapter=excluded.chapter, paragraph=excluded.paragraph, updated_at=excluded.updated_at`)
-    .bind(edition.id, edition.bookId, edition.version, position.chapter, position.paragraph, now()).run();
+    .bind(edition.id, edition.bookId, position.version, position.chapter, position.paragraph, now()).run();
   return c.json({ ok: true });
 }).get('/edition/:edition/search', async c => {
   const { edition, layout } = await loadEdition(c.env, c.req.url, editionId.parse(c.req.param('edition')));
@@ -230,7 +254,7 @@ reader.get('/marks', async c => {
     quote: z.string().max(8000), style: styles,
   }).parse(await c.req.json());
   const { edition, layout } = await loadEdition(c.env, c.req.url, data.edition);
-  if (data.version !== edition.version) throw new InputError('판본이 바뀌었습니다. 구절을 다시 선택해 주세요.', 409);
+  if (data.version !== readerAnchorVersion(edition, data.chapter)) throw new InputError('판본이 바뀌었습니다. 구절을 다시 선택해 주세요.', 409);
   const chapter = await loadChapter(c.env, c.req.url, edition, data.chapter, layout);
   const paragraph = chapter.paragraphs[data.paragraph];
   const bookmark = data.style === 'bookmark';
@@ -241,7 +265,7 @@ reader.get('/marks', async c => {
   const markId = crypto.randomUUID();
   const timestamp = now();
   await c.env.DB.prepare('INSERT INTO reader_marks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(markId, edition.bookId, edition.id, edition.version, data.chapter, data.paragraph, data.start, data.end, data.quote,
+    .bind(markId, edition.bookId, edition.id, data.version, data.chapter, data.paragraph, data.start, data.end, data.quote,
       paragraph.slice(Math.max(0, data.start - 48), data.start), paragraph.slice(data.end, data.end + 48),
       data.style, data.type, data.body, timestamp, timestamp).run();
   return c.json({ id: markId }, 201);
@@ -319,7 +343,7 @@ reader.get('/export/:book', async c => {
   const markIds = new Set(marks.results.map(row => row.id));
   return c.json({ book: builtin ?? custom, marks: marks.results.map(row => {
     const edition = editions.find(item => item.id === row.edition_id);
-    const chapter = edition && edition.version === row.version ? edition.chapters.find(item => item.id === row.chapter) : undefined;
+    const chapter = edition && readerAnchorVersion(edition, String(row.chapter)) === row.version ? edition.chapters.find(item => item.id === row.chapter) : undefined;
     return { ...row, editionLabel: edition?.label, chapterTitle: chapter?.title, source: chapter?.source ?? edition?.source };
   }), records: mark || chapter ? [] : records.results, links: links.results.filter(link => markIds.has(link.mark_id)) });
 });

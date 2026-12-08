@@ -27,6 +27,8 @@ for (const path of ['/app', '/api/owner/storage', '/api/owner/reader', '/api/own
   assert.ok([302,401,403].includes(response.status), path + ': 익명 접근이 차단되지 않았습니다.');
 }
 assert.ok([401,403,404].includes((await request('/reader-corpus/kant-a/2.json')).status), '익명 요청이 원전 본문 파일을 읽습니다.');
+assert.equal((await request('/api/owner/reader/edition/kant-ko-b/chapter/6/source?paragraph=1')).status, 401);
+assert.ok([401,403,404].includes((await request('/reader-corpus/kant-ko-b/6.json')).status), '익명 요청이 한국어 번역 파일을 읽습니다.');
 assert.equal((await request('/api/backup/index')).status, 401, '백업 API가 인증을 요구하지 않습니다.');
 if (auth === 'passkey') {
   const workspace = await request('/app');

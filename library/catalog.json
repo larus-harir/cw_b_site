@@ -110,6 +110,90 @@
       "acquired": "2026-12-08",
       "coverage": "3권 107장 및 독자에게 (이미지 제외)",
       "version": "0e2d56bc94539be0ce2d6a5b63dcbe48dc5d4fc1c32e42596ed98ec6629a5507"
+    },
+    {
+      "id": "kant-ko-b",
+      "bookId": "kant",
+      "label": "한국어 · B판 참고 번역",
+      "language": "ko",
+      "translator": "AI 참고 번역",
+      "year": "1787",
+      "source": "https://www.gutenberg.org/ebooks/6343",
+      "acquired": "2026-12-08",
+      "license": "퍼블릭 도메인 독일어 원전 기반 AI 참고 번역",
+      "coverage": "베이컨 제사와 헌정사, 서론 I–VII 전체",
+      "version": "fcea6ec910cf6b6f3c328725589aab64cd870ce264e2558d95fa1380dc6b1a35",
+      "reference": {
+        "editionId": "kant-b",
+        "version": "717ed893d489e2c71e5aef9d31512ac539bad7e7eb32f0c7cb66f2e7e8ac50e7",
+        "language": "de",
+        "label": "독일어 원전 · B판",
+        "totalSections": 124,
+        "translatedSections": 8
+      }
+    },
+    {
+      "id": "kant-ko-a",
+      "bookId": "kant",
+      "label": "한국어 · A판 참고 번역",
+      "language": "ko",
+      "translator": "AI 참고 번역",
+      "year": "1781",
+      "source": "https://www.gutenberg.org/ebooks/6342",
+      "acquired": "2026-12-08",
+      "license": "퍼블릭 도메인 독일어 원전 기반 AI 참고 번역",
+      "coverage": "헌정사, 서론 I",
+      "version": "33d3ef2c461511e819969d6d79889139571e57cb59974c6e44d236026a81dd17",
+      "reference": {
+        "editionId": "kant-a",
+        "version": "04c01aaf106c8ec1c393ae588f99bc36abfa2160689f1adfcc7f3395c4268208",
+        "language": "de",
+        "label": "독일어 원전 · A판",
+        "totalSections": 111,
+        "translatedSections": 2
+      }
+    },
+    {
+      "id": "nietzsche-ko",
+      "bookId": "nietzsche",
+      "label": "한국어 · 참고 번역",
+      "language": "ko",
+      "translator": "AI 참고 번역",
+      "year": "1883–1885",
+      "source": "https://www.gutenberg.org/ebooks/7205",
+      "acquired": "2026-12-08",
+      "license": "퍼블릭 도메인 독일어 원전 기반 AI 참고 번역",
+      "coverage": "서설 전체, 제1부 세 가지 변신·몸을 경멸하는 자들·읽기와 쓰기",
+      "version": "0a600979265f8ce7db5615b39f8cfde9cb3b980dc88cfc0fba1d0e56f988ad2c",
+      "reference": {
+        "editionId": "nietzsche-de",
+        "version": "e848b815589e068e7586d8feac758e6daab8e5f5896c4ca3abaee5851c1966c6",
+        "language": "de",
+        "label": "독일어 원전",
+        "totalSections": 86,
+        "translatedSections": 4
+      }
+    },
+    {
+      "id": "montaigne-ko",
+      "bookId": "montaigne",
+      "label": "한국어 · 참고 번역",
+      "language": "ko",
+      "translator": "AI 참고 번역",
+      "year": "1588–1592",
+      "source": "https://fr.wikisource.org/wiki/Essais/exemplaire_de_Bordeaux,_1588-1592",
+      "acquired": "2026-12-08",
+      "license": "위키문헌 보르도본 전사에 기반한 AI 참고 번역 · CC BY-SA 4.0",
+      "coverage": "독자에게, 제1권 제1장·제2장·제8장",
+      "version": "1539d86ce7df63a6bc7f89789578fece8b4bc080920f01e3ba3b3652610dcf19",
+      "reference": {
+        "editionId": "montaigne-fr",
+        "version": "0e2d56bc94539be0ce2d6a5b63dcbe48dc5d4fc1c32e42596ed98ec6629a5507",
+        "language": "fr",
+        "label": "프랑스어 원전 · 보르도본",
+        "totalSections": 115,
+        "translatedSections": 4
+      }
     }
   ]
 }
