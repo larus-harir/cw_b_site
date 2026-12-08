@@ -1,0 +1,115 @@
+{
+  "books": [
+    {
+      "id": "kant",
+      "title": "순수이성비판",
+      "author": "임마누엘 칸트",
+      "projectId": "00000000-0000-4000-8000-000000000036"
+    },
+    {
+      "id": "nietzsche",
+      "title": "차라투스트라는 이렇게 말했다",
+      "author": "프리드리히 니체",
+      "projectId": "00000000-0000-4000-8000-000000000037"
+    },
+    {
+      "id": "montaigne",
+      "title": "수상록",
+      "author": "미셸 드 몽테뉴",
+      "projectId": "00000000-0000-4000-8000-000000000038"
+    }
+  ],
+  "editions": [
+    {
+      "id": "kant-a",
+      "bookId": "kant",
+      "label": "독일어 원전 · A판",
+      "language": "de",
+      "year": "1781",
+      "translator": "",
+      "source": "https://www.gutenberg.org/ebooks/6342",
+      "license": "퍼블릭 도메인 원전·역문 · Project Gutenberg 전자본에서 발행 정보와 라이선스 안내 분리",
+      "acquired": "2026-12-08",
+      "coverage": "출처 전문 (삽화 제외)",
+      "version": "04c01aaf106c8ec1c393ae588f99bc36abfa2160689f1adfcc7f3395c4268208"
+    },
+    {
+      "id": "kant-b",
+      "bookId": "kant",
+      "label": "독일어 원전 · B판",
+      "language": "de",
+      "year": "1787",
+      "translator": "",
+      "source": "https://www.gutenberg.org/ebooks/6343",
+      "license": "퍼블릭 도메인 원전·역문 · Project Gutenberg 전자본에서 발행 정보와 라이선스 안내 분리",
+      "acquired": "2026-12-08",
+      "coverage": "출처 전문 (삽화 제외)",
+      "version": "717ed893d489e2c71e5aef9d31512ac539bad7e7eb32f0c7cb66f2e7e8ac50e7"
+    },
+    {
+      "id": "kant-en",
+      "bookId": "kant",
+      "label": "영어 · Meiklejohn",
+      "language": "en",
+      "year": "1855",
+      "translator": "J. M. D. Meiklejohn",
+      "source": "https://www.gutenberg.org/ebooks/4280",
+      "license": "퍼블릭 도메인 원전·역문 · Project Gutenberg 전자본에서 발행 정보와 라이선스 안내 분리",
+      "acquired": "2026-12-08",
+      "coverage": "출처 전문 (삽화 제외)",
+      "version": "0a40a7aef2887aaac81738cc0a243433f4eb9d908f07827af5d2da71c8a5d4c2"
+    },
+    {
+      "id": "nietzsche-de",
+      "bookId": "nietzsche",
+      "label": "독일어 원전",
+      "language": "de",
+      "year": "1883–1885",
+      "translator": "",
+      "source": "https://www.gutenberg.org/ebooks/7205",
+      "license": "퍼블릭 도메인 원전·역문 · Project Gutenberg 전자본에서 발행 정보와 라이선스 안내 분리",
+      "acquired": "2026-12-08",
+      "coverage": "출처 전문 (삽화 제외)",
+      "version": "e848b815589e068e7586d8feac758e6daab8e5f5896c4ca3abaee5851c1966c6"
+    },
+    {
+      "id": "nietzsche-en",
+      "bookId": "nietzsche",
+      "label": "영어 · Common",
+      "language": "en",
+      "year": "1909",
+      "translator": "Thomas Common",
+      "source": "https://www.gutenberg.org/ebooks/1998",
+      "license": "퍼블릭 도메인 원전·역문 · Project Gutenberg 전자본에서 발행 정보와 라이선스 안내 분리",
+      "acquired": "2026-12-08",
+      "coverage": "출처 전문 (삽화 제외)",
+      "version": "fc8ad601fef4267116a0b99241775d9d437263fefaae9ad6e0f799f2cfdbc545"
+    },
+    {
+      "id": "montaigne-en",
+      "bookId": "montaigne",
+      "label": "영어 · Cotton / Hazlitt",
+      "language": "en",
+      "year": "1877",
+      "translator": "Charles Cotton (편집 William Carew Hazlitt)",
+      "source": "https://www.gutenberg.org/ebooks/3600",
+      "license": "퍼블릭 도메인 원전·역문 · Project Gutenberg 전자본에서 발행 정보와 라이선스 안내 분리",
+      "acquired": "2026-12-08",
+      "coverage": "출처 전문 (삽화 제외)",
+      "version": "ae73c8b32b66d0f37439153dc26a789a6da3b749a85ab94f4e5ea2f1dd076987"
+    },
+    {
+      "id": "montaigne-fr",
+      "bookId": "montaigne",
+      "label": "프랑스어 원전 · 보르도본",
+      "language": "fr",
+      "year": "1588–1592",
+      "translator": "",
+      "source": "https://fr.wikisource.org/wiki/Essais/exemplaire_de_Bordeaux,_1588-1592",
+      "license": "원전 퍼블릭 도메인 · 위키문헌 기여자의 전사 CC BY-SA 4.0",
+      "acquired": "2026-12-08",
+      "coverage": "3권 107장 및 독자에게 (이미지 제외)",
+      "version": "0e2d56bc94539be0ce2d6a5b63dcbe48dc5d4fc1c32e42596ed98ec6629a5507"
+    }
+  ]
+}
