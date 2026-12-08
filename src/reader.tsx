@@ -57,7 +57,7 @@ function ReadingRoom({ payload, book, syncedSettings, settingsError }: {
   const pendingJump = useRef<number | undefined>(params.has('paragraph') && params.has('chapter') ? Math.max(0, Number(params.get('paragraph')) || 0)
     : !params.has('chapter') ? position?.paragraph : 0);
   const content = useLoad<Chapter>(editionPath(edition.id) + '/chapter/' + chapter);
-  const marks = useLoad<MarksPage>(marksPath({ book: edition.bookId, edition: edition.id, chapter, revision: String(markRevision) }));
+  const marks = useLoad<MarksPage>(marksPath({ book: edition.bookId, edition: edition.id, chapter, inline: '1', revision: String(markRevision) }));
   const comparison = useLoad<EditionPayload>(compare ? editionPath(compare) : undefined);
   const chapterInfo = edition.chapters.find(item => item.id === chapter)!;
   const matching = chapterInfo.parallel && comparison.data?.edition.chapters.find(item => item.parallel === chapterInfo.parallel)?.id;
@@ -242,7 +242,7 @@ function ReadingRoom({ payload, book, syncedSettings, settingsError }: {
             </article>
             {marks.error && <Notice error>{marks.error}</Notice>}
             {activeMark && <section className="reader-active-mark editor-panel">
-              <div className="section-head"><h3>{titleOf(activeMark)}</h3><button onClick={() => setOpen(undefined)}>닫기</button></div>
+              <div className="section-head"><h3>개인 주석</h3><button onClick={() => setOpen(undefined)}>닫기</button></div>
               <MarkCard key={activeMark.id} mark={activeMark} edition={edition} changed={refreshMarks} />
             </section>}
             {visible && validMarks.length > 0 && <details className="reader-chapter-notes editor-details"><summary>이 절의 개인 주석 {validMarks.length}개</summary>

@@ -35,6 +35,7 @@ const noteFields = z.object({ type: z.enum(markTypes), body: z.string().max(16_0
 const originalNames = /\.(?:epub|txt|md|markdown|html|htm)$/i;
 const bytes = new TextEncoder();
 const now = () => new Date().toISOString();
+const editionOrder = (item: EditionInfo) => item.language === 'ko' ? 0 : item.translator ? 2 : 1;
 export const readerKey = (edition: string) => 'reader/' + edition;
 
 async function source(env: Env, url: string, route: string) {
@@ -90,7 +91,7 @@ reader.get('/', async c => {
     const position = allPositions.find(row => row.book_id === book.id);
     const goalId = goals.results.find(row => row.record_id === book.projectId)?.goal_id as string | null | undefined;
     const latest = position ? (await loadEdition(c.env, c.req.url, position.edition_id)).edition : undefined;
-    return { ...book, goalId, editions: options.filter(edition => edition.bookId === book.id), position,
+    return { ...book, goalId, editions: options.filter(edition => edition.bookId === book.id).sort((a, b) => editionOrder(a) - editionOrder(b)), position,
       progress: latest?.version === position?.version && latest ? readingProgress(latest.chapters, position) : 0,
       marks: Number(marks.results.find(row => row.book_id === book.id)?.total ?? 0) };
   }));
@@ -214,7 +215,7 @@ reader.get('/marks', async c => {
   const type = c.req.query('type') ?? '';
   const query = scalar(120).parse(c.req.query('q') ?? '');
   const cursor = page.parse(c.req.query('offset') ?? '0');
-  const limit = chapter ? 500 : 40;
+  const limit = chapter && c.req.query('inline') === '1' ? 500 : 40;
   const { results } = await c.env.DB.prepare(`SELECT * FROM reader_marks WHERE book_id=?1
     AND (?2='' OR edition_id=?2) AND (?3='' OR chapter=?3)
     AND (?4='' OR style=?4 OR type=?4)
