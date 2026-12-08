@@ -174,7 +174,7 @@ test('imports private EPUB and HTML editions, retains earlier anchors and restor
   expect([401,404]).toContain((await request.get('http://127.0.0.1:3311/reader-corpus/kant-a/2.json')).status());
   await page.goto(library);
   await page.getByRole('button', { name: '전자책 추가' }).click();
-  await page.getByLabel('작품', { exact: true }).selectOption(imported.edition.bookId);
+  await page.getByRole('combobox', { name: '작품', exact: true }).selectOption(imported.edition.bookId);
   await page.getByLabel('원본 파일').setInputFiles({ name: 'reader-edition-two.html', mimeType: 'text/html', buffer: Buffer.from('<h1>다른 판본의 절</h1><p>새 판본의 문장입니다.</p>') });
   await page.getByRole('button', { name: '서재에 추가' }).click();
   await expect(page.locator('.reader-text h2')).toHaveText('다른 판본의 절');
